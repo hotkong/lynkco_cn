@@ -5,6 +5,7 @@
 > 把领克（Lynk & Co） 的车况接进 Home Assistant：油量、续航、里程、水温、车门/车窗/天窗、四门锁、胎压、12V 电压、定位与地址，共 **51 个实体**。
 > 手机号 + 短信验证码登录一次，之后 token 在集成内部自动续期，不需要手机常驻、不需要 adb、不需要 PC。
 <img width="376" height="432" alt="image" src="https://github.com/user-attachments/assets/cdf2eaae-df8a-4705-9e82-6aaff94e588c" />
+<img width="574" height="513" alt="image" src="https://github.com/user-attachments/assets/bdbda171-4041-4e7c-bbdd-d36d51fbe839" />
 
 ## 功能
 
