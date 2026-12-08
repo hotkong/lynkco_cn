@@ -1,0 +1,6 @@
+{
+  "name": "领克车况",
+  "domains": ["lynkco_cn"],
+  "render_readme": true,
+  "homeassistant": "2025.1.0"
+}

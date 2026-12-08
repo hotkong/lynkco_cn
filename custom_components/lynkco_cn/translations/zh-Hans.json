@@ -1,0 +1,90 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "领克（账号 + 签名参数）",
+        "description": "**验证码在手机 App 的登录页获取，但不要在 App 里提交。**\n- 打开领克 App → 登录页 → 输入手机号 → 点「获取验证码」；\n- 收到后**不要提交**，把 6 位验证码填到下面。\n\n本集成**不内置任何密钥**：请填写你自备的 4 个签名参数（每个字段的含义见下方说明）。车辆标识用的 AES 常量已内置，无需填写。\n\n添加成功后，token 由 HA 自动续期。**注意：如果之后又在手机 App 上登录**，会顶掉 HA 的续期会话 —— 已签发的 JWT 仍能继续读车况约 7 天，到期后续期失败，需要在 HA 里重新登录一次（这又会顶掉手机那次登录）。",
+        "sections": {
+          "account": {
+            "name": "账号",
+            "data": {
+              "mobile": "手机号",
+              "verification_code": "短信验证码",
+              "scan_interval": "轮询间隔（秒）"
+            },
+            "data_description": {
+              "mobile": "登录领克 App 用的手机号。",
+              "verification_code": "发送到你手机的 6 位验证码；在 App 里点「获取验证码」后不要提交。",
+              "scan_interval": "多久读取一次车况，默认 300 秒（5 分钟）。"
+            }
+          },
+          "credentials": {
+            "name": "签名参数",
+            "data": {
+              "ca_key": "登录密钥 ID",
+              "ca_secret": "登录密钥",
+              "app_code": "续期访问码",
+              "gric_secret": "车辆接口签名密钥"
+            },
+            "data_description": {
+              "ca_key": "登录和换取授权码时用来标识所用密钥（一串数字）。",
+              "ca_secret": "与登录密钥 ID 配对，用于给登录、换码请求签名。",
+              "app_code": "会话快过期时用它续期，换取新的访问令牌。",
+              "gric_secret": "读取车况、行程等车辆接口时用于计算请求签名（32 位十六进制字符）。"
+            }
+          }
+        }
+      },
+      "reconfigure": {
+        "title": "更新领克签名参数",
+        "description": "这里只更新 4 个签名参数，保留当前登录状态，不需要重新获取短信验证码。",
+        "sections": {
+          "credentials": {
+            "name": "签名参数",
+            "data": {
+              "ca_key": "登录密钥 ID",
+              "ca_secret": "登录密钥",
+              "app_code": "续期访问码",
+              "gric_secret": "车辆接口签名密钥"
+            },
+            "data_description": {
+              "ca_key": "登录和换取授权码时用来标识所用密钥（一串数字）。",
+              "ca_secret": "与登录密钥 ID 配对，用于给登录、换码请求签名。",
+              "app_code": "会话快过期时用它续期，换取新的访问令牌。",
+              "gric_secret": "读取车况、行程等车辆接口时用于计算请求签名（32 位十六进制字符）。"
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "登录失败：验证码错误或已失效",
+      "cannot_connect": "登录成功但换 JWT 失败，请重试",
+      "no_vehicle": "该账号下没有查到车辆（或车辆缺少车型代码）",
+      "missing_credentials": "4 个签名参数都必须填写",
+      "invalid_gric_secret": "车辆接口签名密钥格式不对：应为 32 位十六进制字符"
+    },
+    "abort": {
+      "already_configured": "该账号已配置",
+      "reauth_successful": "已用新的登录态更新现有条目",
+      "reconfigure_successful": "签名参数已更新，集成已重新加载"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "领克 选项",
+        "data": {
+          "scan_interval": "轮询间隔（秒）",
+          "geocode_provider": "逆地理编码服务",
+          "amap_key": "高德 Web 服务 Key"
+        },
+        "data_description": {
+          "scan_interval": "多久读取一次车况（60–3600 秒）。",
+          "geocode_provider": "auto：填了高德 Key 就用高德，否则用 OpenStreetMap；none：不做逆地理编码。",
+          "amap_key": "仅在逆地理编码选 amap 时需要。"
+        }
+      }
+    }
+  }
+}

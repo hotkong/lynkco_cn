@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.cache/
+*.log
+
+# 签名参数与本地开发/部署工具：不发布，绝不入库
+tools/
+lynk_secrets.json
+lynk_secrets.json.*
+
+# 运行时状态（含 token / 设备 ID / 车辆标识，绝不入库）
+tools/re/lynk_auth.json
+tools/re/lynk_auth.json.bak-test
+tools/re/lynk_auth_fresh.json
+tools/re/lynk_token.txt
+tools/re/lynk_token.json
+tools/re/lynk_token_fresh.json
