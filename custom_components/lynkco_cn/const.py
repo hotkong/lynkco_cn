@@ -31,6 +31,8 @@ MANUFACTURER = "领克"
 
 HOST = "https://gric-hf-api.geely.com"
 STATUS_PATH = "/ms-vehicle-status/api/v2.0/vehicle/status/latest?latest=&target=new"
+# 车辆能力集：无 query，是 sign canonical 空 query 坑的“照妖镜”（见 canonical()）
+CAPABILITY_PATH = "/ms-vehicle-capability-set/api/app/v1/vehicle/capability/available"
 
 SIGN_VERSION = "2.1"
 
@@ -95,8 +97,20 @@ TOKEN_FILE_NAME = "lynk_token.json"
 
 
 def canonical(headers: dict[str, str], method: str, path: str, query: str) -> str:
+    """Build the string the gateway signs.
+
+    ⚠️ The query is only a line when it is non-empty. For a URL without
+    ``?...`` the canonical has **no query line at all**; appending an empty line
+    makes the gateway compute a different string and answer ``00A06``.
+    车况接口永远带 query（`latest=&target=new`），所以这个坑只在无 query 的接口
+    （能力集等）上暴露——2026-12-08 实测。
+    """
     lines = [f"{k}:{v}" for k, v in sorted(headers.items())]
-    return "\n".join(lines) + "\n" + query + "\n" + method.upper() + "\n" + path
+    if query:
+        lines.append(query)
+    lines.append(method.upper())
+    lines.append(path)
+    return "\n".join(lines)
 
 
 def build_headers(
@@ -105,14 +119,17 @@ def build_headers(
     vehicle_identifier: str,
     vehicle_series: str,
     sign_key: str | bytes,
+    path: str = STATUS_PATH,
 ) -> dict[str, str]:
-    """Build a signed header set for the status endpoint.
+    """Build a signed header set for a gric-hf-api GET request.
 
     ``sign_key`` is the user-supplied signing key (config entry); it is encoded
-    to ASCII/UTF-8 bytes if given as text.
+    to ASCII/UTF-8 bytes if given as text. ``path`` defaults to the vehicle
+    status endpoint; pass another gric-hf-api path (e.g. the capability set) to
+    sign that request with the same scheme.
     """
     key = sign_key.encode("utf-8") if isinstance(sign_key, str) else sign_key
-    path, _, query = STATUS_PATH.partition("?")
+    path_only, _, query = path.partition("?")
     headers = dict(BASE_HEADERS)
     headers["authorization"] = token
     headers["x-device-id"] = device_id
@@ -121,7 +138,7 @@ def build_headers(
     headers["x-api-signature-nonce"] = str(uuid.uuid4())
     headers["x-api-signature-version"] = SIGN_VERSION
     headers["x-timestamp"] = str(int(time.time() * 1000))
-    msg = canonical(headers, "GET", path, query).encode("utf-8")
+    msg = canonical(headers, "GET", path_only, query).encode("utf-8")
     headers["x-signature"] = base64.b64encode(
         hmac.new(key, msg, hashlib.sha256).digest()
     ).decode()
