@@ -60,6 +60,8 @@
 
 - 签名参数、登录 token、Refresh Token、VIN / 车辆标识都只保存在本机：`/config/.storage/core.config_entries`（配置条目）与 `/config/lynkco_auth.json`（续期状态，权限 600）。
 - 「下载诊断信息」只输出 token/密钥的 `set` / `missing` 标志与到期时间，不会输出任何密钥、token、VIN 或车牌。
+- **删除集成时**：config entry（含 4 个签名参数）由 Home Assistant 删除；集成会在条目被移除时一并删除 `lynkco_auth.json` 与 `lynk_token.json`。
+- 代码目录不会被自动删除——这是 HA 对所有自定义集成的统一行为（HA 不管理 `custom_components/` 下的文件）。HACS 卸载会删目录；手动安装请自行删除 `custom_components/lynkco_cn`。
 - 集成不向开发者或第三方服务器发送任何数据。
 
 ## 免责声明

@@ -23,6 +23,7 @@ from .const import (
     CREDENTIAL_LABELS,
     DEFAULT_GEOCODE_PROVIDER,
     DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
     TOKEN_FILE_NAME,
 )
 from .coordinator import LynkCoordinator
@@ -167,3 +168,25 @@ async def _async_update_options(hass: HomeAssistant, entry: ConfigEntry) -> None
 
 async def async_unload_entry(hass: HomeAssistant, entry: LynkConfigEntry) -> bool:
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """删除集成条目时，清理集成自己写在配置目录里的运行态文件。
+
+    HA 删条目时会连带删除 entry.data（含 4 个签名参数），但**不会**删除集成
+    用普通文件 I/O 写出来的东西。这里把 refreshToken/JWT 状态文件和 token
+    热加载文件一并删掉，避免「删了集成、凭据还在磁盘上」。
+    多条目（未来多车）时只在最后一条被删时清理，避免误删别的条目的状态。
+    """
+    others = [
+        other
+        for other in hass.config_entries.async_entries(DOMAIN)
+        if other.entry_id != entry.entry_id
+    ]
+    if others:
+        return
+    lynk_auth.configure_state_path(hass.config.path(lynk_auth.AUTH_FILE_NAME))
+    removed = await hass.async_add_executor_job(
+        lynk_auth.remove_runtime_files, hass.config.path(TOKEN_FILE_NAME)
+    )
+    _LOGGER.info("lynkco: removed runtime files on entry deletion: %s", removed)

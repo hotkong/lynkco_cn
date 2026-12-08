@@ -120,6 +120,29 @@ def save_state(state: dict[str, Any]) -> None:
         _LOGGER.warning("lynkco: cannot persist %s: %s", _auth_file, err)
 
 
+def remove_runtime_files(token_file: str = "") -> list[str]:
+    """删除集成自己写在配置目录里的运行态文件（删除集成条目时调用）。
+
+    HA 只会删掉 config entry（4 个签名参数在 entry.data 里，随之删除），
+    不会碰集成自己用 open() 写出来的文件，所以要在 async_remove_entry 里
+    主动清理，否则删了集成、refreshToken/JWT 还留在磁盘上。
+    """
+    removed: list[str] = []
+    targets = [_auth_file, f"{_auth_file}.tmp"]
+    if token_file:
+        targets += [token_file, f"{token_file}.tmp"]
+    for path in targets:
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            continue
+        except OSError as err:
+            _LOGGER.warning("lynkco: cannot remove %s: %s", path, err)
+            continue
+        removed.append(path)
+    return removed
+
+
 # ------------------------------------------------------------------ helpers
 def jwt_exp(token: str) -> int:
     try:
