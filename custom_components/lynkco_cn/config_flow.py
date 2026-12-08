@@ -205,12 +205,13 @@ class LynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             "vehicle_series": series,
             "vin": car["vin"],
             "plate": car.get("plate") or "",
-            # 用户可见的系列名：优先 secondCategoryName（如 "03"），
-            # 其次 itemName（"03劲Pro"）、modelCode，最后才是内部代号 modelName（"CS11"）
-            "model_name": car.get("secondCategoryName")
-            or car.get("itemName")
-            or car.get("modelCode")
-            or car.get("modelName")
+            # 用户可见的系列名：优先 secondCategoryName（如 "03"），其次 seriesName，
+            # 再退 itemName（"03劲Pro"）、modelCode，最后才是内部代号 modelName（"CS11"）
+            "model_name": car.get("second_category_name")
+            or car.get("series_name")
+            or car.get("item_name")
+            or car.get("model_code")
+            or car.get("model_name")
             or "",
             "token": jwt,
             **keys,

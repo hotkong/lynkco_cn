@@ -130,13 +130,12 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._token = jwt
         # 顺手把轮换后的 JWT 写回热加载文件，保持两条路径一致
         try:
-            with open(self._token_file, "w", encoding="utf-8") as fh:
-                json.dump({
-                    "token": jwt,
-                    "device_id": self._device_id,
-                    "vehicle_identifier": self._vehicle_identifier,
-                    "vehicle_series": self._vehicle_series,
-                }, fh, ensure_ascii=False, indent=1)
+            lynk_auth.save_token_file(self._token_file, {
+                "token": jwt,
+                "device_id": self._device_id,
+                "vehicle_identifier": self._vehicle_identifier,
+                "vehicle_series": self._vehicle_series,
+            })
             self._token_mtime = os.stat(self._token_file).st_mtime
         except OSError as err:
             _LOGGER.debug("lynkco: cannot write %s: %s", self._token_file, err)

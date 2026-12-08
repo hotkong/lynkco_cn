@@ -110,14 +110,29 @@ def load_state() -> dict[str, Any]:
         return {}
 
 
+def _write_private_json(path: str, payload: dict[str, Any]) -> None:
+    """写 JSON 并强制 0600：这些文件里有 refreshToken / JWT。"""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)  # 覆盖已存在但权限更宽的文件
+    except OSError:
+        pass
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, ensure_ascii=False, indent=1)
+
+
 def save_state(state: dict[str, Any]) -> None:
     tmp = f"{_auth_file}.tmp"
     try:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, ensure_ascii=False, indent=1)
+        _write_private_json(tmp, state)
         os.replace(tmp, _auth_file)
     except OSError as err:
         _LOGGER.warning("lynkco: cannot persist %s: %s", _auth_file, err)
+
+
+def save_token_file(path: str, payload: dict[str, Any]) -> None:
+    """写 token 热加载文件（0600）；由 coordinator 在续期后调用。"""
+    _write_private_json(path, payload)
 
 
 def remove_runtime_files(token_file: str = "") -> list[str]:
@@ -381,8 +396,19 @@ async def favorite_vehicles(session: aiohttp.ClientSession, jwt: str,
         _LOGGER.warning("lynkco: favorite-vehicles failed: %s", str(data)[:200])
         return None
     car = next((c for c in items if c.get("defaultCarFlag")), items[0])
-    return {"vin": car.get("vin") or "", "series_code": car.get("seriesCode") or "",
-            "plate": car.get("plateNo") or ""}
+    # 展示名必须随返回值带出，否则 config_flow 拿不到 → 设备名会退回条目标题
+    # （车牌 / VIN 后 6 位）。优先 secondCategoryName（"03"），其次 seriesName，
+    # 再退 itemName（"03劲Pro"）、modelCode，最后才是内部代号 modelName（"CS11"）。
+    return {
+        "vin": car.get("vin") or "",
+        "series_code": car.get("seriesCode") or "",
+        "plate": car.get("plateNo") or "",
+        "second_category_name": car.get("secondCategoryName") or "",
+        "series_name": car.get("seriesName") or "",
+        "item_name": car.get("itemName") or "",
+        "model_code": car.get("modelCode") or "",
+        "model_name": car.get("modelName") or "",
+    }
 
 
 async def fetch_trips(session: aiohttp.ClientSession, jwt: str, device_id: str,
