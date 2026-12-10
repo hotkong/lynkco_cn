@@ -9,13 +9,11 @@
             "name": "Account",
             "data": {
               "mobile": "Phone number",
-              "verification_code": "SMS verification code",
-              "scan_interval": "Polling interval (seconds)"
+              "verification_code": "SMS verification code"
             },
             "data_description": {
               "mobile": "The phone number you use to sign in to the Lynk & Co app.",
-              "verification_code": "The 6-digit code sent to your phone; request it in the app but do not submit it there.",
-              "scan_interval": "How often to read vehicle status. Default 300 seconds (5 minutes)."
+              "verification_code": "The 6-digit code sent to your phone; request it in the app but do not submit it there."
             }
           },
           "credentials": {
@@ -31,6 +29,23 @@
               "ca_secret": "Secret paired with the sign-in key ID; signs sign-in and access-code requests.",
               "app_code": "Access code used to renew the session token shortly before it expires.",
               "gric_secret": "32-character hexadecimal key used to sign vehicle API requests (status, trips)."
+            }
+          },
+          "polling": {
+            "name": "Polling",
+            "data": {
+              "scan_interval": "Polling interval (seconds)",
+              "idle_backoff": "Stretch polling when data has not changed",
+              "idle_interval_max": "Longest polling interval when idle (seconds)",
+              "fast_poll_enabled": "Fast polling while the engine is running",
+              "fast_interval": "Fast polling interval (seconds)"
+            },
+            "data_description": {
+              "scan_interval": "How often to read vehicle status (60-3600 seconds), default 300.",
+              "idle_backoff": "When updateTime (the \"Data updated\" value) has not changed, skip the request and stretch the interval. Can also be changed later under Configure.",
+              "idle_interval_max": "Upper bound for the backed-off interval (60-3600 seconds).",
+              "fast_poll_enabled": "Poll at the fast interval while the engine is running. Can also be changed later under Configure.",
+              "fast_interval": "Fast polling interval (30-3600 seconds, must be shorter than the normal interval)."
             }
           }
         }
@@ -62,7 +77,8 @@
       "cannot_connect": "Login succeeded but exchanging for a JWT failed. Please try again.",
       "no_vehicle": "No vehicle found on this account (or the vehicle is missing its series code)",
       "missing_credentials": "All four signing parameters are required",
-      "invalid_gric_secret": "The vehicle API signing key must be 32 hexadecimal characters"
+      "invalid_gric_secret": "The vehicle API signing key must be 32 hexadecimal characters",
+      "fast_interval_not_faster": "The fast polling interval must be shorter than the normal polling interval."
     },
     "abort": {
       "already_configured": "This account is already configured",

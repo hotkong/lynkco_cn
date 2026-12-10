@@ -9,13 +9,11 @@
             "name": "账号",
             "data": {
               "mobile": "手机号",
-              "verification_code": "短信验证码",
-              "scan_interval": "轮询间隔（秒）"
+              "verification_code": "短信验证码"
             },
             "data_description": {
               "mobile": "登录领克 App 用的手机号。",
-              "verification_code": "发送到你手机的 6 位验证码；在 App 里点「获取验证码」后不要提交。",
-              "scan_interval": "多久读取一次车况，默认 300 秒（5 分钟）。"
+              "verification_code": "发送到你手机的 6 位验证码；在 App 里点「获取验证码」后不要提交。"
             }
           },
           "credentials": {
@@ -31,6 +29,23 @@
               "ca_secret": "与登录密钥 ID 配对，用于给登录、换码请求签名。",
               "app_code": "会话快过期时用它续期，换取新的访问令牌。",
               "gric_secret": "读取车况、行程等车辆接口时用于计算请求签名（32 位十六进制字符）。"
+            }
+          },
+          "polling": {
+            "name": "轮询",
+            "data": {
+              "scan_interval": "轮询间隔（秒）",
+              "idle_backoff": "数据未更新时延长轮询间隔",
+              "idle_interval_max": "延长后的最长间隔（秒）",
+              "fast_poll_enabled": "发动机工作时快速轮询",
+              "fast_interval": "快速轮询间隔（秒）"
+            },
+            "data_description": {
+              "scan_interval": "多久读取一次车况（60–3600 秒），默认 300 秒。",
+              "idle_backoff": "「数据更新」没变化时跳过请求并把间隔逐级拉长，减少向服务器查询。之后也能在「配置」里改。",
+              "idle_interval_max": "退避后间隔的上限（60–3600 秒）。",
+              "fast_poll_enabled": "发动机工作时改用快速周期轮询，熄火后回到普通周期。之后也能在「配置」里改。",
+              "fast_interval": "快速轮询间隔（30–3600 秒，必须小于普通间隔）。"
             }
           }
         }
@@ -62,7 +77,8 @@
       "cannot_connect": "登录成功但换 JWT 失败，请重试",
       "no_vehicle": "该账号下没有查到车辆（或车辆缺少车型代码）",
       "missing_credentials": "4 个签名参数都必须填写",
-      "invalid_gric_secret": "车辆接口签名密钥格式不对：应为 32 位十六进制字符"
+      "invalid_gric_secret": "车辆接口签名密钥格式不对：应为 32 位十六进制字符",
+      "fast_interval_not_faster": "快速轮询间隔必须小于普通轮询间隔。"
     },
     "abort": {
       "already_configured": "该账号已配置",

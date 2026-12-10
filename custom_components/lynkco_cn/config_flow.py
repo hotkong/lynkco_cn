@@ -123,6 +123,70 @@ def _credentials_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
     )
 
 
+def _polling_fields(defaults: dict[str, Any] | None = None) -> dict[Any, Any]:
+    """轮询相关字段（间隔 / 空闲退避 / 快速轮询）。
+
+    **添加集成和选项表单共用这一份**，保证两处永远同构、默认值一致；
+    数据仍然只有一个来源——config entry 的 `options`。
+    """
+    values = defaults or {}
+    return {
+        vol.Optional(
+            CONF_SCAN_INTERVAL,
+            default=values.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+        ): vol.All(int, vol.Range(min=MIN_SCAN_INTERVAL, max=3600)),
+        vol.Optional(
+            CONF_IDLE_BACKOFF,
+            default=values.get(CONF_IDLE_BACKOFF, DEFAULT_IDLE_BACKOFF),
+        ): bool,
+        vol.Optional(
+            CONF_IDLE_INTERVAL_MAX,
+            default=values.get(CONF_IDLE_INTERVAL_MAX, DEFAULT_IDLE_INTERVAL_MAX),
+        ): vol.All(int, vol.Range(min=MIN_SCAN_INTERVAL, max=3600)),
+        vol.Optional(
+            CONF_FAST_POLL,
+            default=values.get(CONF_FAST_POLL, DEFAULT_FAST_POLL),
+        ): bool,
+        vol.Optional(
+            CONF_FAST_INTERVAL,
+            default=values.get(CONF_FAST_INTERVAL, DEFAULT_FAST_INTERVAL),
+        ): vol.All(int, vol.Range(min=MIN_FAST_INTERVAL, max=3600)),
+    }
+
+
+def _polling_error(flat: dict[str, Any]) -> str | None:
+    """快速轮询必须比普通轮询快，否则「快速」反而更慢 —— 两个表单共用判据。"""
+    if not flat.get(CONF_FAST_POLL):
+        return None
+    try:
+        fast = int(flat.get(CONF_FAST_INTERVAL, DEFAULT_FAST_INTERVAL))
+        scan = int(flat.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
+    except (TypeError, ValueError):
+        return "fast_interval_not_faster"
+    return None if fast < scan else "fast_interval_not_faster"
+
+
+def _polling_options(flat: dict[str, Any]) -> dict[str, Any]:
+    """从表单输入里挑出轮询相关的键（带默认值），用于写进 entry.options。"""
+    return {
+        CONF_SCAN_INTERVAL: int(flat.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)),
+        CONF_IDLE_BACKOFF: bool(flat.get(CONF_IDLE_BACKOFF, DEFAULT_IDLE_BACKOFF)),
+        CONF_IDLE_INTERVAL_MAX: int(
+            flat.get(CONF_IDLE_INTERVAL_MAX, DEFAULT_IDLE_INTERVAL_MAX)
+        ),
+        CONF_FAST_POLL: bool(flat.get(CONF_FAST_POLL, DEFAULT_FAST_POLL)),
+        CONF_FAST_INTERVAL: int(flat.get(CONF_FAST_INTERVAL, DEFAULT_FAST_INTERVAL)),
+    }
+
+
+def _merged_options(existing: dict[str, Any], flat: dict[str, Any]) -> dict[str, Any]:
+    """把表单里的轮询字段合并进已有 options：新值覆盖旧的，其余键（逆地理编码等）原样保留。"""
+    return {**dict(existing), **_polling_options(flat)}
+
+
+_SECTION_POLLING = "polling"
+
+
 class LynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 2
 
@@ -131,7 +195,7 @@ class LynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             flat = _flatten(user_input)
             keys = _normalize_credentials(flat)
-            error = _credentials_error(keys)
+            error = _credentials_error(keys) or _polling_error(flat)
             if error:
                 errors["base"] = error
             else:
@@ -146,16 +210,16 @@ class LynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             {
                                 vol.Required(CONF_MOBILE): str,
                                 vol.Required(CONF_VERIFICATION_CODE): str,
-                                vol.Optional(
-                                    CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL
-                                ): vol.All(
-                                    int, vol.Range(min=MIN_SCAN_INTERVAL, max=3600)
-                                ),
                             }
                         )
                     ),
                     vol.Required(_SECTION_CREDENTIALS): section(
                         _credentials_schema()
+                    ),
+                    # 轮询这类可调参数放最后、默认折叠：想调的人能一次调好，
+                    # 不想调的人不必被它加长表单（与「配置」里是同一份字段）
+                    vol.Optional(_SECTION_POLLING): section(
+                        vol.Schema(_polling_fields()), {"collapsed": True}
                     ),
                 }
             ),
@@ -225,14 +289,16 @@ class LynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             "token": jwt,
             **keys,
         }
-        options = {
-            CONF_SCAN_INTERVAL: flat.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-        }
-        # 已经有条目：就地更新（换会话/重新登录），不新建、不产生重复实体
+        options = _polling_options(flat)
+        # 已经有条目：就地更新（换会话/重新登录），不新建、不产生重复实体。
+        # ⚠️ options 必须**合并**：这份表单只有轮询字段，直接覆盖会把
+        # 逆地理编码/高德 Key/空闲退避/快速轮询的现有设置全部冲掉（v1.2.1 前是 bug）
         existing = self._async_current_entries()
         if existing:
             self.hass.config_entries.async_update_entry(
-                existing[0], data=new_data, options=options
+                existing[0],
+                data=new_data,
+                options=_merged_options(dict(existing[0].options), flat),
             )
             await self.hass.config_entries.async_reload(existing[0].entry_id)
             return self.async_abort(reason="reauth_successful")
@@ -251,13 +317,13 @@ class LynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         {
                             vol.Required(CONF_MOBILE): str,
                             vol.Required(CONF_VERIFICATION_CODE): str,
-                            vol.Optional(
-                                CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL
-                            ): vol.All(int, vol.Range(min=MIN_SCAN_INTERVAL, max=3600)),
                         }
                     )
                 ),
                 vol.Required(_SECTION_CREDENTIALS): section(_credentials_schema()),
+                vol.Optional(_SECTION_POLLING): section(
+                    vol.Schema(_polling_fields()), {"collapsed": True}
+                ),
             }
         )
 
@@ -303,11 +369,9 @@ class LynkOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            # 快速周期必须比普通周期短，否则「快速模式」反而更慢，纯属配置陷阱
-            if user_input.get(CONF_FAST_POLL) and int(
-                user_input.get(CONF_FAST_INTERVAL, DEFAULT_FAST_INTERVAL)
-            ) >= int(user_input.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)):
-                errors["base"] = "fast_interval_not_faster"
+            error = _polling_error(user_input)
+            if error:
+                errors["base"] = error
             else:
                 return self.async_create_entry(title="", data=user_input)
         defaults = dict(self.config_entry.options)
@@ -315,34 +379,7 @@ class LynkOptionsFlow(config_entries.OptionsFlow):
             step_id="init",
             data_schema=vol.Schema(
                 {
-                    vol.Optional(
-                        CONF_SCAN_INTERVAL,
-                        default=defaults.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-                    ): vol.All(int, vol.Range(min=MIN_SCAN_INTERVAL, max=3600)),
-                    vol.Optional(
-                        CONF_IDLE_BACKOFF,
-                        default=defaults.get(
-                            CONF_IDLE_BACKOFF, DEFAULT_IDLE_BACKOFF
-                        ),
-                    ): bool,
-                    vol.Optional(
-                        CONF_IDLE_INTERVAL_MAX,
-                        default=defaults.get(
-                            CONF_IDLE_INTERVAL_MAX, DEFAULT_IDLE_INTERVAL_MAX
-                        ),
-                    ): vol.All(int, vol.Range(min=MIN_SCAN_INTERVAL, max=3600)),
-                    vol.Optional(
-                        CONF_FAST_POLL,
-                        default=defaults.get(CONF_FAST_POLL, DEFAULT_FAST_POLL),
-                    ): bool,
-                    vol.Optional(
-                        CONF_FAST_INTERVAL,
-                        default=defaults.get(
-                            CONF_FAST_INTERVAL, DEFAULT_FAST_INTERVAL
-                        ),
-                    ): vol.All(
-                        int, vol.Range(min=MIN_FAST_INTERVAL, max=3600)
-                    ),
+                    **_polling_fields(defaults),
                     vol.Optional(
                         CONF_GEOCODE_PROVIDER,
                         default=defaults.get(
