@@ -83,6 +83,8 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._trip_ts: float = 0.0
         self._trips: list[dict[str, Any]] | None = None
         self._trips_dirty = True
+        # 上一轮是否在行车：行车中和「刚停下那一次」都要重拉行程
+        self._was_moving = False
         self._address_key: tuple[float, float] | None = None
         self._address_ts: float = 0.0
         self.device_name = device_name
@@ -245,6 +247,14 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         行程请求（那是一次独立的 HTTP 调用）。
         """
         self._update_fast_mode(data)
+
+        # 行程记录要等行程**结束**才会有新条目：所以行车中每一轮都允许重拉
+        # （真正请求受 _TRIP_INTERVAL 节流），并在「刚停下」的那一轮再补一次，
+        # 否则 今日里程/最近行程 会停在开车前的数字上。
+        moving = self._engine_running(data)
+        if moving or self._was_moving:
+            self._trips_dirty = True
+        self._was_moving = moving
 
         raw = data.get("updateTime")
         key = None if raw in (None, "") else str(raw)
