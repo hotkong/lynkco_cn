@@ -74,6 +74,11 @@ async def async_get_config_entry_diagnostics(
                 else None
             ),
             "payload_sections": sorted(payload),
+            # 轮询闸门的观测值：真正发出去的请求 vs 被挡下的轮询
+            "poll_interval_seconds": coordinator.poll_interval if coordinator else None,
+            "polls": coordinator.polls if coordinator else None,
+            "skipped_polls": coordinator.skipped_polls if coordinator else None,
+            "unchanged_polls": coordinator.unchanged_polls if coordinator else None,
             "today_km": coordinator.today_km if coordinator else None,
             "today_trip_count": coordinator.today_trip_count if coordinator else None,
             "has_last_trip": bool(coordinator and coordinator.last_trip),

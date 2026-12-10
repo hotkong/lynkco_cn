@@ -82,6 +82,20 @@ BASE_HEADERS: dict[str, str] = {
 DEFAULT_SCAN_INTERVAL = 300
 MIN_SCAN_INTERVAL = 60
 
+# ---------------------------------------------------------------- 轮询闸门/退避
+# 车况接口的响应里带 `updateTime`（车辆数据时间，即 App 上「数据更新」那个值）。
+# 车没上报新数据时它**保持不变**（2026-12-10 实测：停车期间同一值持续数小时，
+# 行车时每轮都在前进）。所以把它当闸门用：
+#   · 没变 → 这次不再发请求、也不再拉行程记录（停一晚上能省几十次请求）；
+#   · 没变连续 N 次 → 逐级拉长下次真正发请求的时间（退避），减少被风控的概率。
+# 注意：**没有**「只查 updateTime」的轻量接口——它和全部车况字段在同一个响应里
+# （已探明的 9 个 gric 接口中不存在），所以「先查数据更新」只能靠同一次响应里的
+# 这个字段，另发一次请求只会让请求量翻倍。
+CONF_IDLE_BACKOFF = "idle_backoff"
+CONF_IDLE_INTERVAL_MAX = "idle_interval_max"
+DEFAULT_IDLE_BACKOFF = True
+DEFAULT_IDLE_INTERVAL_MAX = 900
+
 # 逆地理编码（可选）：把 WGS-84 坐标换成可读地址
 CONF_GEOCODE_PROVIDER = "geocode_provider"
 CONF_AMAP_KEY = "amap_key"

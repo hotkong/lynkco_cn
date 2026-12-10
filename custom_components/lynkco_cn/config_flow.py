@@ -38,11 +38,15 @@ from .const import (
     CONF_CA_SECRET,
     CONF_GEOCODE_PROVIDER,
     CONF_GRIC_SECRET,
+    CONF_IDLE_BACKOFF,
+    CONF_IDLE_INTERVAL_MAX,
     CONF_MOBILE,
     CONF_SCAN_INTERVAL,
     CONF_VERIFICATION_CODE,
     CREDENTIAL_FIELDS,
     DEFAULT_GEOCODE_PROVIDER,
+    DEFAULT_IDLE_BACKOFF,
+    DEFAULT_IDLE_INTERVAL_MAX,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     GEOCODE_PROVIDERS,
@@ -302,6 +306,18 @@ class LynkOptionsFlow(config_entries.OptionsFlow):
                     vol.Optional(
                         CONF_SCAN_INTERVAL,
                         default=defaults.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+                    ): vol.All(int, vol.Range(min=MIN_SCAN_INTERVAL, max=3600)),
+                    vol.Optional(
+                        CONF_IDLE_BACKOFF,
+                        default=defaults.get(
+                            CONF_IDLE_BACKOFF, DEFAULT_IDLE_BACKOFF
+                        ),
+                    ): bool,
+                    vol.Optional(
+                        CONF_IDLE_INTERVAL_MAX,
+                        default=defaults.get(
+                            CONF_IDLE_INTERVAL_MAX, DEFAULT_IDLE_INTERVAL_MAX
+                        ),
                     ): vol.All(int, vol.Range(min=MIN_SCAN_INTERVAL, max=3600)),
                     vol.Optional(
                         CONF_GEOCODE_PROVIDER,

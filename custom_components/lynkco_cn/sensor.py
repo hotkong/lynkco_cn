@@ -326,6 +326,18 @@ class LynkUpdatedSensor(LynkEntity, SensorEntity):
             ts /= 1000
         return datetime.fromtimestamp(ts, tz=timezone.utc)
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """当前实际请求间隔：退避生效时会大于配置的轮询间隔。
+
+        只在间隔变化（进入/退出退避）时才变，所以不会给记录库添新行；
+        累计请求数/跳过数属于流水，放在「下载诊断信息」里，不进实体属性。
+        """
+        return {
+            "poll_interval": self.coordinator.poll_interval,
+            "idle_backoff": self.coordinator.idle_backoff_enabled,
+        }
+
 
 class LynkPlateSensor(LynkEntity, SensorEntity):
     """Licence plate, filled from favorite-vehicles during the config flow."""

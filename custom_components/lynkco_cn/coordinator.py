@@ -28,6 +28,8 @@ _JWT_ERRORS = {"00A12", "00A06", "00A02"}
 _TRIP_INTERVAL = 15 * 60
 # 一次拉 7 天：既够算「今日里程」，也能取到「最近一次行程」（今天没开车时仍有值）
 _TRIP_WINDOW_DAYS = 7
+# 连续多少次「车况数据没变化」之后开始退避：第 2 次起翻倍，直到 idle_interval_max
+_IDLE_BACKOFF_START = 2
 
 
 class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -48,6 +50,8 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         model_name: str = "",
         plate: str = "",
         sign_key: str = "",
+        idle_backoff: bool = True,
+        idle_interval_max: int = 900,
     ) -> None:
         super().__init__(
             hass,
@@ -72,11 +76,25 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.today_trip_count: int | None = None
         self.last_trip: dict[str, Any] | None = None
         self._trip_ts: float = 0.0
+        self._trips: list[dict[str, Any]] | None = None
+        self._trips_dirty = True
         self._address_key: tuple[float, float] | None = None
         self._address_ts: float = 0.0
         self.device_name = device_name
         self.model_name = model_name
         self.plate = plate
+        # 轮询闸门（见 _async_update_data / _apply_poll_interval）
+        self._base_interval = max(int(scan_interval), 1)
+        self._idle_backoff = bool(idle_backoff)
+        self._idle_interval_max = max(int(idle_interval_max), self._base_interval)
+        # 上一次见到的 `updateTime` 原值（字符串化后比较，类型漂移也不会误判）
+        self._last_update_key: str | None = None
+        self._unchanged_polls = 0
+        # 下一次允许真正打接口的时间戳；HA 仍按 update_interval 唤醒，只是空转
+        self._next_poll_due = 0.0
+        self._current_interval = self._base_interval
+        self._polls = 0
+        self._skipped_polls = 0
         # 用户填写的签名密钥（来自 config entry，不在仓库里）
         self._sign_key = sign_key
         # 续期状态（refreshToken / 会话 token / JWT）——存在 /config/lynkco_auth.json
@@ -180,6 +198,23 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._refresh_credentials()
         await self._async_renew()
 
+        now_mono = time.monotonic()
+        if (
+            self.data is not None
+            and self._current_interval > self._base_interval
+            and now_mono < self._next_poll_due
+        ):
+            # 闸门：只在「已经进入退避」时生效（`updateTime` 没变 → 车没上报新数据）。
+            # HA 仍按 update_interval 唤醒，但真正出去的 HTTP 请求只发生在退避到期时，
+            # 所以「向服务器查询的次数」直接按倍数下降，被风控的概率也随之下降。
+            self._skipped_polls += 1
+            _LOGGER.debug(
+                "lynkco: 数据未更新，跳过本次请求（已跳过 %d 次，%d 秒后重试）",
+                self._skipped_polls,
+                int(self._next_poll_due - now_mono),
+            )
+            return self.data
+
         try:
             status, body = await self._async_fetch()
             payload = self._decode(body)
@@ -203,17 +238,89 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         data = payload.get("data") or {}
         self.last_ok_ts = time.time()
+        self._polls += 1
+        self._apply_poll_interval(data, now_mono)
         await self._async_resolve_address(data)
         await self._async_refresh_trips()
+        self._recompute_trips()
         return data
+
+    def _apply_poll_interval(self, data: dict[str, Any], now: float) -> None:
+        """按响应里的 `updateTime` 决定**下一次真正发请求**的时间。
+
+        `updateTime` 是车辆数据时间（App 上的「数据更新」）：车没上报新数据时它不变。
+        没变就当数据没变——不发请求、不拉行程、不重算地址，并把下次请求往后推。
+        """
+        raw = data.get("updateTime")
+        key = None if raw in (None, "") else str(raw)
+        # `updateTime` 缺失时不敢用闸门（宁可按原节奏轮询，也不要把数据冻住）
+        changed = key is None or key != self._last_update_key
+        if key is not None:
+            self._last_update_key = key
+
+        if changed:
+            if self._current_interval != self._base_interval:
+                _LOGGER.info(
+                    "lynkco: 车辆上报了新数据，轮询间隔恢复 %d 秒", self._base_interval
+                )
+            self._unchanged_polls = 0
+            self._current_interval = self._base_interval
+            self._trips_dirty = True
+        else:
+            self._unchanged_polls += 1
+            self._current_interval = self._backoff_interval(self._unchanged_polls)
+
+        self._next_poll_due = now + self._current_interval
+
+    def _backoff_interval(self, unchanged: int) -> int:
+        """连续 `unchanged` 次没变化时的间隔：_IDLE_BACKOFF_START 之后逐级翻倍，封顶。"""
+        if not self._idle_backoff or unchanged < _IDLE_BACKOFF_START:
+            return self._base_interval
+        exponent = min(unchanged - _IDLE_BACKOFF_START + 1, 8)
+        return min(self._base_interval * (2**exponent), self._idle_interval_max)
+
+    async def async_request_refresh(self) -> None:
+        """手动刷新（`homeassistant.update_entity`、卡片按钮）总是真的打接口。"""
+        self._next_poll_due = 0.0
+        await super().async_request_refresh()
+
+    # ---------------------------------------------------------- 观测（诊断/属性）
+    @property
+    def poll_interval(self) -> int:
+        """当前实际使用的请求间隔（秒）——退避期间大于 `scan_interval`。"""
+        return self._current_interval
+
+    @property
+    def polls(self) -> int:
+        """本次加载以来真正发出去的次数。"""
+        return self._polls
+
+    @property
+    def skipped_polls(self) -> int:
+        """被闸门挡下（没有请求服务器）的轮询次数。"""
+        return self._skipped_polls
+
+    @property
+    def unchanged_polls(self) -> int:
+        """连续多少次「数据未变化」。"""
+        return self._unchanged_polls
+
+    @property
+    def idle_backoff_enabled(self) -> bool:
+        return self._idle_backoff
 
     async def _async_refresh_trips(self) -> None:
         """按 _TRIP_INTERVAL 拉一次行程，算出「今日里程」和「最近一次行程」。
 
+        两道闸门：①车况数据没变化（`updateTime` 没动）就不去请求——停一晚能省掉
+        几十次；②两次请求之间至少隔 _TRIP_INTERVAL。
         任何异常都吞掉并只记 debug：行程接口失败**绝不能**让车况实体变 unavailable。
         """
+        if not self._trips_dirty:
+            return
         now = time.time()
         if now - self._trip_ts < _TRIP_INTERVAL:
+            # 底层数据变了但还没到最小间隔：保留 dirty，等下一次到期再拉
             return
 
         today0_ms = int(dt_util.start_of_local_day().timestamp() * 1000)
@@ -231,15 +338,23 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         if trips is None:
             # 取失败：保留上一次的值，不把实体打成 unknown；
-            # 且**不**更新 _trip_ts，让下次轮询（5 分钟）就能重试，而不是干等 15 分钟
+            # 且**不**更新 _trip_ts / 不清 dirty，让下次轮询就能重试
             return
         self._trip_ts = now
+        self._trips_dirty = False
+        self._trips = trips
+        self._recompute_trips()
 
-        todays = [t for t in trips if (t.get("startTime") or 0) >= today0_ms]
+    def _recompute_trips(self) -> None:
+        """按**当前**本地零点重算「今日里程」——跨零点时即使没动车也会归零。"""
+        if self._trips is None:
+            return
+        today0_ms = int(dt_util.start_of_local_day().timestamp() * 1000)
+        todays = [t for t in self._trips if (t.get("startTime") or 0) >= today0_ms]
         self.today_trip_count = len(todays)
         self.today_km = round(sum(float(t.get("traveledDistance") or 0) for t in todays), 1)
-        if trips:
-            self.last_trip = max(trips, key=lambda t: t.get("endTime") or 0)
+        if self._trips:
+            self.last_trip = max(self._trips, key=lambda t: t.get("endTime") or 0)
 
     async def _async_resolve_address(self, data: dict[str, Any]) -> None:
         """坐标变化时做一次逆地理编码，结果缓存到 self.address 供传感器读取。"""
@@ -251,9 +366,11 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         key = (round(lat, 3), round(lon, 3))
         now = time.time()
-        # 坐标没变且刚才拉过（1 小时内）就不重复请求
-        if key == self._address_key and now - self._address_ts < 3600:
-            return
+        if key == self._address_key:
+            # 同一坐标已经有地址了就别再问一次（原来 1 小时后会白问一次）；
+            # 上次解析失败（address 仍为空）时才按 1 小时节流重试。
+            if self.address or now - self._address_ts < 3600:
+                return
         self._address_key = key
         self._address_ts = now
         try:
