@@ -1,14 +1,12 @@
 {
   "domain": "lynkco_cn",
   "name": "领克（Geely CN）",
-  "codeowners": [
-    "@hotkong"
-  ],
+  "codeowners": ["@hotkong"],
   "config_flow": true,
   "documentation": "https://github.com/hotkong/lynkco_cn",
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/hotkong/lynkco_cn/issues",
   "requirements": [],
-  "version": "1.0.2"
+  "version": "1.1.0"
 }
