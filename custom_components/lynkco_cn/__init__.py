@@ -22,15 +22,11 @@ from .const import (
     CONF_FAST_POLL,
     CONF_GEOCODE_PROVIDER,
     CONF_GRIC_SECRET,
-    CONF_IDLE_BACKOFF,
-    CONF_IDLE_INTERVAL_MAX,
     CONF_SCAN_INTERVAL,
     CREDENTIAL_LABELS,
     DEFAULT_FAST_INTERVAL,
     DEFAULT_FAST_POLL,
     DEFAULT_GEOCODE_PROVIDER,
-    DEFAULT_IDLE_BACKOFF,
-    DEFAULT_IDLE_INTERVAL_MAX,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     TOKEN_FILE_NAME,
@@ -44,6 +40,7 @@ type LynkConfigEntry = ConfigEntry[LynkCoordinator]
 PLATFORMS: list[Platform] = [
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
+    Platform.BUTTON,
     Platform.DEVICE_TRACKER,
 ]
 
@@ -160,14 +157,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LynkConfigEntry) -> bool
         model_name=model_name,
         plate=str(entry.data.get("plate") or ""),
         sign_key=str(entry.data.get(CONF_GRIC_SECRET) or ""),
-        # 数据没变化时不真的打接口/拉行程，并把请求间隔逐级拉长（见 coordinator）
-        idle_backoff=bool(
-            entry.options.get(CONF_IDLE_BACKOFF, DEFAULT_IDLE_BACKOFF)
-        ),
-        idle_interval_max=int(
-            entry.options.get(CONF_IDLE_INTERVAL_MAX, DEFAULT_IDLE_INTERVAL_MAX)
-        ),
-        # 发动机工作时切到快速周期（默认关）；与空闲退避互斥，见 coordinator
+        # 发动机工作时切到快速周期（默认关），其它情况固定 scan_interval 轮询
         fast_poll=bool(entry.options.get(CONF_FAST_POLL, DEFAULT_FAST_POLL)),
         fast_interval=int(
             entry.options.get(CONF_FAST_INTERVAL, DEFAULT_FAST_INTERVAL)

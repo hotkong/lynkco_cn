@@ -40,8 +40,6 @@ from .const import (
     CONF_FAST_POLL,
     CONF_GEOCODE_PROVIDER,
     CONF_GRIC_SECRET,
-    CONF_IDLE_BACKOFF,
-    CONF_IDLE_INTERVAL_MAX,
     CONF_MOBILE,
     CONF_SCAN_INTERVAL,
     CONF_VERIFICATION_CODE,
@@ -49,8 +47,6 @@ from .const import (
     DEFAULT_FAST_INTERVAL,
     DEFAULT_FAST_POLL,
     DEFAULT_GEOCODE_PROVIDER,
-    DEFAULT_IDLE_BACKOFF,
-    DEFAULT_IDLE_INTERVAL_MAX,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     GEOCODE_PROVIDERS,
@@ -136,14 +132,6 @@ def _polling_fields(defaults: dict[str, Any] | None = None) -> dict[Any, Any]:
             default=values.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
         ): vol.All(int, vol.Range(min=MIN_SCAN_INTERVAL, max=3600)),
         vol.Optional(
-            CONF_IDLE_BACKOFF,
-            default=values.get(CONF_IDLE_BACKOFF, DEFAULT_IDLE_BACKOFF),
-        ): bool,
-        vol.Optional(
-            CONF_IDLE_INTERVAL_MAX,
-            default=values.get(CONF_IDLE_INTERVAL_MAX, DEFAULT_IDLE_INTERVAL_MAX),
-        ): vol.All(int, vol.Range(min=MIN_SCAN_INTERVAL, max=3600)),
-        vol.Optional(
             CONF_FAST_POLL,
             default=values.get(CONF_FAST_POLL, DEFAULT_FAST_POLL),
         ): bool,
@@ -170,10 +158,6 @@ def _polling_options(flat: dict[str, Any]) -> dict[str, Any]:
     """从表单输入里挑出轮询相关的键（带默认值），用于写进 entry.options。"""
     return {
         CONF_SCAN_INTERVAL: int(flat.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)),
-        CONF_IDLE_BACKOFF: bool(flat.get(CONF_IDLE_BACKOFF, DEFAULT_IDLE_BACKOFF)),
-        CONF_IDLE_INTERVAL_MAX: int(
-            flat.get(CONF_IDLE_INTERVAL_MAX, DEFAULT_IDLE_INTERVAL_MAX)
-        ),
         CONF_FAST_POLL: bool(flat.get(CONF_FAST_POLL, DEFAULT_FAST_POLL)),
         CONF_FAST_INTERVAL: int(flat.get(CONF_FAST_INTERVAL, DEFAULT_FAST_INTERVAL)),
     }

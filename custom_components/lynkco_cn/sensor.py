@@ -328,16 +328,15 @@ class LynkUpdatedSensor(LynkEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """当前节拍：实际请求间隔（秒）、模式、是否开了空闲退避。
+        """当前轮询间隔（秒）与模式（普通/快速）。
 
         属性名用中文（HA 的属性名不经过翻译文件，写英文就直接显示英文，
-        见 docs 05 §5.14）；只在模式/间隔变化时才变，不会给记录库添新行。
-        累计请求数/跳过数属于流水，放在「下载诊断信息」里，不进实体属性。
+        见 docs 05 §5.14）；只在间隔变化（发动机启停）时才变。
+        累计请求数属于流水，放在「下载诊断信息」里，不进实体属性。
         """
         return {
             "轮询间隔（秒）": self.coordinator.poll_interval,
             "轮询模式": self.coordinator.poll_mode,
-            "空闲退避": self.coordinator.idle_backoff_enabled,
         }
 
 
