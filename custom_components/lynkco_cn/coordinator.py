@@ -404,6 +404,15 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return self._idle_backoff
 
     @property
+    def poll_mode(self) -> str:
+        """当前节拍模式（给实体属性用，中文；三种状态互斥）。"""
+        if self._fast_active:
+            return "快速轮询"
+        if self._current_interval > self._base_interval:
+            return "空闲退避"
+        return "普通轮询"
+
+    @property
     def fast_poll_enabled(self) -> bool:
         """选项里是否勾选了「发动机工作时快速轮询」。"""
         return self._fast_enabled

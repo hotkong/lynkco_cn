@@ -87,7 +87,7 @@
           "scan_interval": "How often to read vehicle status (60–3600 seconds).",
           "geocode_provider": "auto: use AMap when a key is set, otherwise OpenStreetMap; none: skip reverse geocoding.",
           "amap_key": "Required only when the reverse geocoding provider is amap.",
-          "idle_backoff": "The vehicle only reports new data now and then. When \"updateTime\" (the 数据更新 sensor) has not changed, skip the request and query trips less often, then back off the interval. Turn off to always poll at the fixed interval.",
+          "idle_backoff": "The vehicle only reports new data now and then. When \"updateTime\" (shown by the \"Data updated\" diagnostic sensor) has not changed, skip the request and query trips less often, then back off the interval. Turn off to always poll at the fixed interval.",
           "idle_interval_max": "Upper bound for the backed-off interval (60–3600 seconds). Only used when the option above is on.",
           "fast_poll_enabled": "When the engine is running, poll at the fast interval instead of the normal one; back to the normal interval after the engine stops (two consecutive readings, so auto start-stop does not flap). Works together with the idle back-off: fast mode always wins while the engine runs.",
           "fast_interval": "Fast polling interval (30-3600 seconds, must be shorter than the normal polling interval). Note: while parked the vehicle can only be noticed as started at the next real request, i.e. up to \"longest polling interval when idle\" later."
