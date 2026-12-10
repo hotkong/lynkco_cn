@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -36,6 +38,8 @@ class LynkRefreshButton(LynkEntity, ButtonEntity):
     def __init__(self, coordinator: LynkCoordinator) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = "vehicle_refresh"
+        # 连点保护：一次刷新还没跑完就不再排队（避免 N 次点击 = N 个请求）
+        self._pending: asyncio.Task | None = None
 
     @property
     def available(self) -> bool:
@@ -43,8 +47,14 @@ class LynkRefreshButton(LynkEntity, ButtonEntity):
         return True
 
     async def async_press(self) -> None:
-        """后台刷新一次；失败不影响按钮状态（协调器自己会记日志/置 unavailable）。"""
-        self.hass.async_create_task(
+        """后台刷新一次；失败不影响按钮状态（协调器自己会记日志/置 unavailable）。
+
+        连点同一个按钮时只保留一次在途刷新：`async_refresh` 自带 Debouncer 锁，
+        但排队多次点击仍会各发一次请求，这里先用在途标记挡掉。
+        """
+        if self._pending is not None and not self._pending.done():
+            return
+        self._pending = self.hass.async_create_task(
             self.coordinator.async_refresh(),
             name=f"{self.coordinator.name} manual refresh",
         )

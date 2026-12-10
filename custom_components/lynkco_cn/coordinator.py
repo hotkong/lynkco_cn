@@ -20,6 +20,8 @@ from .const import (
     DOMAIN,
     FAST_EXIT_POLLS,
     HOST,
+    MIN_FAST_INTERVAL,
+    MIN_SCAN_INTERVAL,
     SENTINEL_FFFF,
     STATUS_PATH,
     build_headers,
@@ -35,6 +37,12 @@ _JWT_ERRORS = {"00A12", "00A06", "00A02"}
 _TRIP_INTERVAL = 15 * 60
 # 一次拉 7 天：既够算「今日里程」，也能取到「最近一次行程」（今天没开车时仍有值）
 _TRIP_WINDOW_DAYS = 7
+
+
+def clamp_interval(value: int, *, low: int, high: int | None = None) -> int:
+    """把配置里的秒数夹到安全范围（低值防手改配置把接口打爆）。"""
+    value = max(int(value), low)
+    return min(value, high) if high is not None else value
 
 
 class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -90,8 +98,9 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.device_name = device_name
         self.model_name = model_name
         self.plate = plate
-        # 固定轮询（见 _apply_interval）：只有「快速/普通」两种周期
-        self._base_interval = max(int(scan_interval), 1)
+        # 固定轮询（见 _apply_interval）：只有「快速/普通」两种周期。
+        # 两个值都夹到安全区间：选项表单有校验，但条目的 options 可能被手改/来自旧版本
+        self._base_interval = clamp_interval(scan_interval, low=MIN_SCAN_INTERVAL)
         # 上一次见到的 `updateTime` 原值（字符串化后比较，类型漂移也不会误判）。
         # 只用来判断行程记录要不要重拉，不再用于跳过主请求。
         self._last_update_key: str | None = None
@@ -102,7 +111,9 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._polls = 0
         # 发动机快速轮询：周期 clamp 到 <= 普通周期（见 const 里的说明）
         self._fast_enabled = bool(fast_poll)
-        self._fast_interval = min(max(int(fast_interval), 1), self._base_interval)
+        self._fast_interval = clamp_interval(
+            fast_interval, low=MIN_FAST_INTERVAL, high=self._base_interval
+        )
         self._fast_active = False
         self._fast_off_polls = 0
         # 用户填写的签名密钥（来自 config entry，不在仓库里）
@@ -229,7 +240,10 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if code != "0":
             raise UpdateFailed(f"api code {code}: {str(payload.get('message'))[:200]}")
 
-        data = payload.get("data") or {}
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            # 网关偶尔会返回 data: [] / data: null；别让它抛 AttributeError 变成"未知错误"
+            raise UpdateFailed(f"unexpected data type: {type(data).__name__}")
         self.last_ok_ts = time.time()
         self._polls += 1
         self._apply_interval(data)
@@ -246,12 +260,12 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         这里只用 `updateTime` 判断「行程记录要不要重拉」，停车时省掉每 15 分钟一次的
         行程请求（那是一次独立的 HTTP 调用）。
         """
-        self._update_fast_mode(data)
+        moving = self._engine_running(data)
+        self._update_fast_mode(moving)
 
         # 行程记录要等行程**结束**才会有新条目：所以行车中每一轮都允许重拉
         # （真正请求受 _TRIP_INTERVAL 节流），并在「刚停下」的那一轮再补一次，
         # 否则 今日里程/最近行程 会停在开车前的数字上。
-        moving = self._engine_running(data)
         if moving or self._was_moving:
             self._trips_dirty = True
         self._was_moving = moving
@@ -283,7 +297,7 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         _LOGGER.info("lynkco: 轮询间隔 %d -> %d 秒（%s）", previous, interval, reason)
 
-    def _update_fast_mode(self, data: dict[str, Any]) -> None:
+    def _update_fast_mode(self, moving: bool) -> None:
         """发动机工作中进入快速模式；连续 `FAST_EXIT_POLLS` 次不工作才退出。
 
         进入立即生效（发车要马上变快）；退出加两次防抖，躲开自动启停、
@@ -292,7 +306,7 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not self._fast_enabled:
             self._fast_active = False
             return
-        if self._engine_running(data):
+        if moving:
             if not self._fast_active:
                 _LOGGER.info("lynkco: 检测到发动机工作，轮询间隔切到 %d 秒", self._fast_interval)
             self._fast_active = True
@@ -340,7 +354,7 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     @property
     def poll_mode(self) -> str:
-        """当前节拍模式（给实体属性用，中文；三种状态互斥）。"""
+        """当前节拍模式（给实体/属性用，中文）：普通轮询 或 快速轮询。"""
         return "快速轮询" if self._fast_active else "普通轮询"
 
     @property
