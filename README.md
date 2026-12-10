@@ -1,7 +1,7 @@
 # 领克车况 · Home Assistant 集成（lynkco_cn）
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration) [![GitHub release](https://img.shields.io/github/v/release/hotkong/lynkco_cn)](https://github.com/hotkong/lynkco_cn/releases)
-> 把领克（Lynk & Co） 的车况接进 Home Assistant：油量、续航、里程、水温、车门/车窗/天窗、四门锁、胎压、12V 电压、定位与地址，共 **52 个实体**（含 1 个「刷新车况」按钮）。
+> 把领克（Lynk & Co） 的车况接进 Home Assistant：油量、续航、里程、水温、车门/车窗/天窗、四门锁、胎压、12V 电压、定位与地址，共 **53 个实体**（1 个「刷新车况」按钮 + 1 个默认禁用的「轮询模式」诊断传感器）。
 > 手机号 + 短信验证码登录一次，之后 token 在集成内部自动续期，不需要手机常驻、不需要 adb、不需要 PC。
 <img width="364" height="541" alt="image" src="https://github.com/user-attachments/assets/fd83aef0-ad14-463b-b37e-a8728360b178" />
 <img width="280" height="515" alt="image" src="https://github.com/user-attachments/assets/d0475667-d634-4f7d-98c4-7019f5cbec13" />
@@ -15,6 +15,7 @@
 | 二进制（28） | 四门、后备箱、引擎盖、四车窗、天窗、中控锁、发动机运行、四门锁、后备箱锁、电子手刹、远程空调、四轮胎压报警、发动机舱 4 项告警 |
 | 定位（1） | `device_tracker`（GPS），属性含停车时间、可信度、地址 |
 | 按钮（1） | 「刷新车况」：按一下立刻拉一次最新车况，不等下一个轮询周期 |
+| 诊断（额外 1，默认禁用） | 「轮询模式」（普通轮询 / 快速轮询），在实体注册表里手动启用后才有状态 |
 
 > 只读集成：不含远控（开锁/启动等）能力。
 

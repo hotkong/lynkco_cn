@@ -64,6 +64,7 @@ async def async_setup_entry(
             LynkTodayDistanceSensor(coordinator),
             LynkLastTripSensor(coordinator),
             LynkUpdatedSensor(coordinator),
+            LynkPollModeSensor(coordinator),
             LynkPlateSensor(coordinator),
             LynkRawStatusSensor(coordinator),
         )
@@ -338,6 +339,34 @@ class LynkUpdatedSensor(LynkEntity, SensorEntity):
             "轮询间隔（秒）": self.coordinator.poll_interval,
             "轮询模式": self.coordinator.poll_mode,
         }
+
+
+class LynkPollModeSensor(LynkEntity, SensorEntity):
+    """轮询模式（普通 / 快速），诊断用，**默认禁用**。
+
+    只给想观察节拍的人用：默认禁用（`entity_registry_enabled_default = False`），
+    在实体注册表里手动启用后才有状态；“数据更新”的属性里本来就有一份同样的值，
+    做成实体只是为了能进历史库、能上卡片、能做自动化触发。
+    """
+
+    _attr_name = "轮询模式"
+    _attr_icon = "mdi:timer-sync-outline"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["普通轮询", "快速轮询"]
+
+    def __init__(self, coordinator: LynkCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = "vehicle_poll_mode"
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.poll_mode
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"轮询间隔（秒）": self.coordinator.poll_interval}
 
 
 class LynkPlateSensor(LynkEntity, SensorEntity):
