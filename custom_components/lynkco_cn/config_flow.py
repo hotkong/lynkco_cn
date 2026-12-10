@@ -130,7 +130,7 @@ def _polling_fields(defaults: dict[str, Any] | None = None) -> dict[Any, Any]:
         vol.Optional(
             CONF_SCAN_INTERVAL,
             default=values.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-        ): vol.All(int, vol.Range(min=MIN_SCAN_INTERVAL, max=3600)),
+        ): vol.All(int, vol.Range(min=0, max=3600)),
         vol.Optional(
             CONF_FAST_POLL,
             default=values.get(CONF_FAST_POLL, DEFAULT_FAST_POLL),
@@ -151,6 +151,9 @@ def _polling_error(flat: dict[str, Any]) -> str | None:
         scan = int(flat.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
     except (TypeError, ValueError):
         return "fast_interval_not_faster"
+    if scan <= 0:
+        # 0 = 只手动刷新：此时"快速轮询"没有意义，不做交叉校验
+        return None
     return None if fast < scan else "fast_interval_not_faster"
 
 

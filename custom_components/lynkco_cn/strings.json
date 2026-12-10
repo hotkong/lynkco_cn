@@ -39,7 +39,7 @@
               "fast_interval": "Fast polling interval (seconds)"
             },
             "data_description": {
-              "scan_interval": "How often to read vehicle status (60-3600 seconds), default 300.",
+              "scan_interval": "How often to read vehicle status (0 = no automatic polling, refresh only via the button; otherwise 60-3600 seconds), default 300.",
               "fast_poll_enabled": "Poll at the fast interval while the engine is running. Can also be changed later under Configure.",
               "fast_interval": "Fast polling interval (30-3600 seconds, must be shorter than the normal interval)."
             }
@@ -94,7 +94,7 @@
           "fast_interval": "Fast polling interval (seconds)"
         },
         "data_description": {
-          "scan_interval": "How often to read vehicle status (60–3600 seconds).",
+          "scan_interval": "How often to read vehicle status (0 = no automatic polling, refresh only via the button; otherwise 60-3600 seconds), default 300.",
           "geocode_provider": "auto: use AMap when a key is set, otherwise OpenStreetMap; none: skip reverse geocoding.",
           "amap_key": "Required only when the reverse geocoding provider is amap.",
           "fast_poll_enabled": "When the engine is running, poll at the fast interval instead of the normal one; back to the normal interval after the engine stops (two consecutive readings, so auto start-stop does not flap). Works together with the idle back-off: fast mode always wins while the engine runs.",

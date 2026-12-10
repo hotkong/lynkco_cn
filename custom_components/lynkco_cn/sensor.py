@@ -354,7 +354,7 @@ class LynkPollModeSensor(LynkEntity, SensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_entity_registry_enabled_default = False
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = ["普通轮询", "快速轮询"]
+    _attr_options = ["普通轮询", "快速轮询", "仅手动刷新"]
 
     def __init__(self, coordinator: LynkCoordinator) -> None:
         super().__init__(coordinator)

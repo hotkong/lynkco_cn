@@ -66,11 +66,15 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         fast_poll: bool = False,
         fast_interval: int = 60,
     ) -> None:
+        # 0 = 只手动刷新：「不做轮询」在 HA 里的正确表达是 update_interval=None
+        # （调度器直接不排下一次），而不是给一个很小的秒数。
+        base = int(scan_interval)
+        base = 0 if base <= 0 else clamp_interval(base, low=MIN_SCAN_INTERVAL)
         super().__init__(
             hass,
             _LOGGER,
             name=DOMAIN,
-            update_interval=timedelta(seconds=scan_interval),
+            update_interval=timedelta(seconds=base) if base else None,
         )
         self._session = async_get_clientsession(hass)
         self._token = token
@@ -98,9 +102,9 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.device_name = device_name
         self.model_name = model_name
         self.plate = plate
-        # 固定轮询（见 _apply_interval）：只有「快速/普通」两种周期。
-        # 两个值都夹到安全区间：选项表单有校验，但条目的 options 可能被手改/来自旧版本
-        self._base_interval = clamp_interval(scan_interval, low=MIN_SCAN_INTERVAL)
+        # 固定轮询（见 _apply_interval）：普通周期；0 表示只手动刷新。
+        # 非 0 时夹到安全区间：选项表单有校验，但条目的 options 可能被手改/来自旧版本
+        self._base_interval = base
         # 上一次见到的 `updateTime` 原值（字符串化后比较，类型漂移也不会误判）。
         # 只用来判断行程记录要不要重拉，不再用于跳过主请求。
         self._last_update_key: str | None = None
@@ -111,8 +115,10 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._polls = 0
         # 发动机快速轮询：周期 clamp 到 <= 普通周期（见 const 里的说明）
         self._fast_enabled = bool(fast_poll)
-        self._fast_interval = clamp_interval(
-            fast_interval, low=MIN_FAST_INTERVAL, high=self._base_interval
+        self._fast_interval = (
+            clamp_interval(fast_interval, low=MIN_FAST_INTERVAL, high=self._base_interval)
+            if self._base_interval
+            else 0
         )
         self._fast_active = False
         self._fast_off_polls = 0
@@ -260,6 +266,12 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         这里只用 `updateTime` 判断「行程记录要不要重拉」，停车时省掉每 15 分钟一次的
         行程请求（那是一次独立的 HTTP 调用）。
         """
+        if not self._base_interval:
+            # 只手动刷新：不排下一次唤醒、也不维护快速模式（没轮询就发现不了发车）
+            self._fast_active = False
+            self._current_interval = 0
+            return
+
         moving = self._engine_running(data)
         self._update_fast_mode(moving)
 
@@ -354,7 +366,9 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     @property
     def poll_mode(self) -> str:
-        """当前节拍模式（给实体/属性用，中文）：普通轮询 或 快速轮询。"""
+        """当前节拍模式（给实体/属性用，中文）：普通轮询 / 快速轮询 / 仅手动刷新。"""
+        if not self._base_interval:
+            return "仅手动刷新"
         return "快速轮询" if self._fast_active else "普通轮询"
 
     @property
