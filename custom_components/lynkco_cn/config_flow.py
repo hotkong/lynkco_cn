@@ -36,6 +36,8 @@ from .const import (
     CONF_APP_CODE,
     CONF_CA_KEY,
     CONF_CA_SECRET,
+    CONF_FAST_INTERVAL,
+    CONF_FAST_POLL,
     CONF_GEOCODE_PROVIDER,
     CONF_GRIC_SECRET,
     CONF_IDLE_BACKOFF,
@@ -44,12 +46,15 @@ from .const import (
     CONF_SCAN_INTERVAL,
     CONF_VERIFICATION_CODE,
     CREDENTIAL_FIELDS,
+    DEFAULT_FAST_INTERVAL,
+    DEFAULT_FAST_POLL,
     DEFAULT_GEOCODE_PROVIDER,
     DEFAULT_IDLE_BACKOFF,
     DEFAULT_IDLE_INTERVAL_MAX,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     GEOCODE_PROVIDERS,
+    MIN_FAST_INTERVAL,
     MIN_SCAN_INTERVAL,
 )
 
@@ -296,8 +301,15 @@ class LynkOptionsFlow(config_entries.OptionsFlow):
     """Options: polling interval and reverse-geocoding provider."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            # 快速周期必须比普通周期短，否则「快速模式」反而更慢，纯属配置陷阱
+            if user_input.get(CONF_FAST_POLL) and int(
+                user_input.get(CONF_FAST_INTERVAL, DEFAULT_FAST_INTERVAL)
+            ) >= int(user_input.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)):
+                errors["base"] = "fast_interval_not_faster"
+            else:
+                return self.async_create_entry(title="", data=user_input)
         defaults = dict(self.config_entry.options)
         return self.async_show_form(
             step_id="init",
@@ -320,6 +332,18 @@ class LynkOptionsFlow(config_entries.OptionsFlow):
                         ),
                     ): vol.All(int, vol.Range(min=MIN_SCAN_INTERVAL, max=3600)),
                     vol.Optional(
+                        CONF_FAST_POLL,
+                        default=defaults.get(CONF_FAST_POLL, DEFAULT_FAST_POLL),
+                    ): bool,
+                    vol.Optional(
+                        CONF_FAST_INTERVAL,
+                        default=defaults.get(
+                            CONF_FAST_INTERVAL, DEFAULT_FAST_INTERVAL
+                        ),
+                    ): vol.All(
+                        int, vol.Range(min=MIN_FAST_INTERVAL, max=3600)
+                    ),
+                    vol.Optional(
                         CONF_GEOCODE_PROVIDER,
                         default=defaults.get(
                             CONF_GEOCODE_PROVIDER, DEFAULT_GEOCODE_PROVIDER
@@ -330,4 +354,5 @@ class LynkOptionsFlow(config_entries.OptionsFlow):
                     ): str,
                 }
             ),
+            errors=errors,
         )

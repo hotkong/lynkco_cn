@@ -96,6 +96,22 @@ CONF_IDLE_INTERVAL_MAX = "idle_interval_max"
 DEFAULT_IDLE_BACKOFF = True
 DEFAULT_IDLE_INTERVAL_MAX = 900
 
+# ------------------------------------------------------------ 发动机快速轮询
+# 发动机工作（行车/怠速）时改用快速周期采样，熄火后回到普通周期。
+# 与上面的空闲退避是**互斥的两个方向**，优先级：
+#   快速（发动机工作中）> 普通（scan_interval）> 空闲退避（逐级拉长，封顶）
+# 快速周期一律 clamp 到「≤ 普通周期」，这样 `_current_interval > base` 的闸门条件
+# 在快速模式下天然为假 —— 快速模式每次都真发请求（它存在的意义就是高频采样）。
+# 代价：驻车退避期间最长要等一个「延长后的最长间隔」才会发现发动机已启动，
+# 这是"不查就不知道"的硬限制，不是 bug（见 docs 05 §5.12）。
+CONF_FAST_POLL = "fast_poll_enabled"
+CONF_FAST_INTERVAL = "fast_interval"
+DEFAULT_FAST_POLL = False
+DEFAULT_FAST_INTERVAL = 60
+MIN_FAST_INTERVAL = 30
+# 发动机连续多少次「不工作」才退出快速模式：躲开自动启停/红绿灯的抖动
+FAST_EXIT_POLLS = 2
+
 # 逆地理编码（可选）：把 WGS-84 坐标换成可读地址
 CONF_GEOCODE_PROVIDER = "geocode_provider"
 CONF_AMAP_KEY = "amap_key"

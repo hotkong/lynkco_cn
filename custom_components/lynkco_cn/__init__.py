@@ -18,12 +18,16 @@ from .const import (
     CONF_APP_CODE,
     CONF_CA_KEY,
     CONF_CA_SECRET,
+    CONF_FAST_INTERVAL,
+    CONF_FAST_POLL,
     CONF_GEOCODE_PROVIDER,
     CONF_GRIC_SECRET,
     CONF_IDLE_BACKOFF,
     CONF_IDLE_INTERVAL_MAX,
     CONF_SCAN_INTERVAL,
     CREDENTIAL_LABELS,
+    DEFAULT_FAST_INTERVAL,
+    DEFAULT_FAST_POLL,
     DEFAULT_GEOCODE_PROVIDER,
     DEFAULT_IDLE_BACKOFF,
     DEFAULT_IDLE_INTERVAL_MAX,
@@ -162,6 +166,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: LynkConfigEntry) -> bool
         ),
         idle_interval_max=int(
             entry.options.get(CONF_IDLE_INTERVAL_MAX, DEFAULT_IDLE_INTERVAL_MAX)
+        ),
+        # 发动机工作时切到快速周期（默认关）；与空闲退避互斥，见 coordinator
+        fast_poll=bool(entry.options.get(CONF_FAST_POLL, DEFAULT_FAST_POLL)),
+        fast_interval=int(
+            entry.options.get(CONF_FAST_INTERVAL, DEFAULT_FAST_INTERVAL)
         ),
     )
     await coordinator.async_config_entry_first_refresh()

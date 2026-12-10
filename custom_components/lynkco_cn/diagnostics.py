@@ -79,6 +79,8 @@ async def async_get_config_entry_diagnostics(
             "polls": coordinator.polls if coordinator else None,
             "skipped_polls": coordinator.skipped_polls if coordinator else None,
             "unchanged_polls": coordinator.unchanged_polls if coordinator else None,
+            "fast_poll_enabled": coordinator.fast_poll_enabled if coordinator else None,
+            "fast_poll_active": coordinator.fast_poll_active if coordinator else None,
             "today_km": coordinator.today_km if coordinator else None,
             "today_trip_count": coordinator.today_trip_count if coordinator else None,
             "has_last_trip": bool(coordinator and coordinator.last_trip),

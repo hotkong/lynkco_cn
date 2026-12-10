@@ -79,16 +79,23 @@
           "geocode_provider": "逆地理编码服务",
           "amap_key": "高德 Web 服务 Key",
           "idle_backoff": "数据未更新时延长轮询间隔",
-          "idle_interval_max": "延长后的最长间隔（秒）"
+          "idle_interval_max": "延长后的最长间隔（秒）",
+          "fast_poll_enabled": "发动机工作时快速轮询",
+          "fast_interval": "快速轮询间隔（秒）"
         },
         "data_description": {
           "scan_interval": "多久读取一次车况（60–3600 秒）。",
           "geocode_provider": "auto：填了高德 Key 就用高德，否则用 OpenStreetMap；none：不做逆地理编码。",
           "amap_key": "仅在逆地理编码选 amap 时需要。",
           "idle_backoff": "车辆隔一阵才上报一次新数据。当「数据更新」（updateTime）没有变化时，跳过本次请求、不再拉行程，并把请求间隔逐级拉长，减少向服务器查询的次数。关掉则始终按固定间隔轮询。",
-          "idle_interval_max": "退避后间隔的上限（60–3600 秒），仅在上一项开启时生效。"
+          "idle_interval_max": "退避后间隔的上限（60–3600 秒），仅在上一项开启时生效。",
+          "fast_poll_enabled": "发动机工作时改用快速周期轮询，熄火后回到普通周期（要连续两次读到「不工作」才退出，躲开自动启停的抖动）。与「数据未更新时延长轮询间隔」并存：发动机工作期间快速模式优先。",
+          "fast_interval": "快速轮询间隔（30–3600 秒，必须小于普通轮询间隔）。注意：驻车退避期间，车辆启动只能在下一次真正请求时才发现，也就是最多晚一个「延长后的最长间隔」。"
         }
       }
+    },
+    "error": {
+      "fast_interval_not_faster": "快速轮询间隔必须小于普通轮询间隔。"
     }
   }
 }

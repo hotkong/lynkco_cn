@@ -16,7 +16,14 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from . import auth as lynk_auth
-from .const import DOMAIN, HOST, STATUS_PATH, build_headers
+from .const import (
+    DOMAIN,
+    FAST_EXIT_POLLS,
+    HOST,
+    SENTINEL_FFFF,
+    STATUS_PATH,
+    build_headers,
+)
 from .geocode import async_reverse_geocode
 
 _LOGGER = logging.getLogger(__name__)
@@ -52,6 +59,8 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         sign_key: str = "",
         idle_backoff: bool = True,
         idle_interval_max: int = 900,
+        fast_poll: bool = False,
+        fast_interval: int = 60,
     ) -> None:
         super().__init__(
             hass,
@@ -93,8 +102,16 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # 下一次允许真正打接口的时间戳；HA 仍按 update_interval 唤醒，只是空转
         self._next_poll_due = 0.0
         self._current_interval = self._base_interval
+        # HA 的唤醒间隔（= 当前间隔）；模式切换时一起改，靠 _async_refresh 的
+        # finally -> _schedule_refresh() 立即生效，无需私有 API。
+        self._wake_interval = self._base_interval
         self._polls = 0
         self._skipped_polls = 0
+        # 发动机快速轮询：周期 clamp 到 <= 普通周期（见 const 里的说明）
+        self._fast_enabled = bool(fast_poll)
+        self._fast_interval = min(max(int(fast_interval), 1), self._base_interval)
+        self._fast_active = False
+        self._fast_off_polls = 0
         # 用户填写的签名密钥（来自 config entry，不在仓库里）
         self._sign_key = sign_key
         # 续期状态（refreshToken / 会话 token / JWT）——存在 /config/lynkco_auth.json
@@ -245,39 +262,109 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._recompute_trips()
         return data
 
+    # ------------------------------------------------------------ 节拍（三种模式）
     def _apply_poll_interval(self, data: dict[str, Any], now: float) -> None:
-        """按响应里的 `updateTime` 决定**下一次真正发请求**的时间。
+        """决定**下一次真正发请求**的时间，以及 HA 下一次唤醒的间隔。
+
+        三种模式，优先级从高到低：
+
+        1. **快速**（发动机工作中，需在选项里勾选）：固定 `fast_interval`，
+           不做空闲退避；因为 `fast_interval <= base`，闸门条件天然为假，
+           也就是说快速模式下**每次唤醒都真的发请求**（要的就是高频采样）。
+        2. **普通**（数据有变化）：`scan_interval`。
+        3. **空闲退避**（数据没变化）：`scan_interval` 逐级翻倍，封顶。
 
         `updateTime` 是车辆数据时间（App 上的「数据更新」）：车没上报新数据时它不变。
-        没变就当数据没变——不发请求、不拉行程、不重算地址，并把下次请求往后推。
         """
+        # 先判发动机：它决定这一轮用哪个周期
+        self._update_fast_mode(data)
+
         raw = data.get("updateTime")
         key = None if raw in (None, "") else str(raw)
         # `updateTime` 缺失时不敢用闸门（宁可按原节奏轮询，也不要把数据冻住）
         changed = key is None or key != self._last_update_key
         if key is not None:
             self._last_update_key = key
+        if changed:
+            # 数据变了 → 行程记录需要重拉（真正请求还受 _TRIP_INTERVAL 节流）
+            self._trips_dirty = True
+
+        if self._fast_active:
+            # 快速模式：不做空闲退避，连续未变化计数清零
+            self._unchanged_polls = 0
+            self._set_interval(
+                self._fast_interval, now, "发动机工作中，进入快速轮询"
+            )
+            return
 
         if changed:
-            if self._current_interval != self._base_interval:
-                _LOGGER.info(
-                    "lynkco: 车辆上报了新数据，轮询间隔恢复 %d 秒", self._base_interval
-                )
             self._unchanged_polls = 0
-            self._current_interval = self._base_interval
-            self._trips_dirty = True
-        else:
-            self._unchanged_polls += 1
-            previous = self._current_interval
-            self._current_interval = self._backoff_interval(self._unchanged_polls)
-            if self._current_interval != previous:
-                _LOGGER.info(
-                    "lynkco: 车况数据未变化（连续 %d 次），轮询间隔调整为 %d 秒",
-                    self._unchanged_polls,
-                    self._current_interval,
-                )
+            self._set_interval(self._base_interval, now, "数据已更新")
+            return
 
-        self._next_poll_due = now + self._current_interval
+        self._unchanged_polls += 1
+        interval = self._backoff_interval(self._unchanged_polls)
+        self._set_interval(
+            interval, now, f"数据未变化（连续 {self._unchanged_polls} 次）"
+        )
+
+    def _set_interval(self, interval: int, now: float, reason: str) -> None:
+        """记录当前间隔，并把 HA 的唤醒周期一起改掉（只在真的变了时才动）。"""
+        self._current_interval = interval
+        self._next_poll_due = now + interval
+        if interval == self._wake_interval:
+            return
+        previous = self._wake_interval
+        self._wake_interval = interval
+        # `_async_refresh` 的 finally 会用新值 `_schedule_refresh()`，下一次唤醒立即生效
+        self.update_interval = timedelta(seconds=interval)
+        _LOGGER.info(
+            "lynkco: 轮询间隔 %d -> %d 秒（%s）", previous, interval, reason
+        )
+
+    def _update_fast_mode(self, data: dict[str, Any]) -> None:
+        """发动机工作中进入快速模式；连续 `FAST_EXIT_POLLS` 次不工作才退出。
+
+        进入立即生效（发车要马上变快）；退出加两次防抖，躲开自动启停、
+        红绿灯怠速熄火这类抖动，避免间隔在 60/300 之间反复横跳。
+        """
+        if not self._fast_enabled:
+            self._fast_active = False
+            return
+        if self._engine_running(data):
+            if not self._fast_active:
+                _LOGGER.info("lynkco: 检测到发动机工作，轮询间隔切到 %d 秒", self._fast_interval)
+            self._fast_active = True
+            self._fast_off_polls = 0
+            return
+        if not self._fast_active:
+            return
+        self._fast_off_polls += 1
+        if self._fast_off_polls >= FAST_EXIT_POLLS:
+            _LOGGER.info(
+                "lynkco: 发动机已熄火 %d 个周期，轮询间隔回到普通模式",
+                self._fast_off_polls,
+            )
+            self._fast_active = False
+            self._fast_off_polls = 0
+
+    @staticmethod
+    def _engine_running(data: dict[str, Any]) -> bool:
+        """发动机是否在工作。
+
+        `basic.engineStatus` 实测 **0 = 运行、1 = 已熄火**（见 const.INVERTED_SIGNALS）；
+        纯电车没有这个字段，退化为「车速 > 0」。休眠快照的 0xFFFF 哨兵不算数，
+        否则停在原地也会被当成在跑。
+        """
+        basic = data.get("basic") or {}
+        engine = basic.get("engineStatus")
+        if engine is not None and str(engine).strip() == "0":
+            return True
+        try:
+            speed = float(basic.get("speed"))
+        except (TypeError, ValueError):
+            return False
+        return 0 < speed < SENTINEL_FFFF
 
     def _backoff_interval(self, unchanged: int) -> int:
         """连续 `unchanged` 次没变化时的间隔：_IDLE_BACKOFF_START 之后逐级翻倍，封顶。"""
@@ -315,6 +402,16 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     @property
     def idle_backoff_enabled(self) -> bool:
         return self._idle_backoff
+
+    @property
+    def fast_poll_enabled(self) -> bool:
+        """选项里是否勾选了「发动机工作时快速轮询」。"""
+        return self._fast_enabled
+
+    @property
+    def fast_poll_active(self) -> bool:
+        """当前是否处于快速模式（发动机工作，或熄火未满两次防抖周期）。"""
+        return self._fast_active
 
     async def _async_refresh_trips(self) -> None:
         """按 _TRIP_INTERVAL 拉一次行程，算出「今日里程」和「最近一次行程」。

@@ -336,6 +336,8 @@ class LynkUpdatedSensor(LynkEntity, SensorEntity):
         return {
             "poll_interval": self.coordinator.poll_interval,
             "idle_backoff": self.coordinator.idle_backoff_enabled,
+            "fast_poll": self.coordinator.fast_poll_enabled,
+            "fast_poll_active": self.coordinator.fast_poll_active,
         }
 
 
