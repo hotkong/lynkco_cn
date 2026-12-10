@@ -268,7 +268,14 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._trips_dirty = True
         else:
             self._unchanged_polls += 1
+            previous = self._current_interval
             self._current_interval = self._backoff_interval(self._unchanged_polls)
+            if self._current_interval != previous:
+                _LOGGER.info(
+                    "lynkco: 车况数据未变化（连续 %d 次），轮询间隔调整为 %d 秒",
+                    self._unchanged_polls,
+                    self._current_interval,
+                )
 
         self._next_poll_due = now + self._current_interval
 
