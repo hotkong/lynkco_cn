@@ -207,8 +207,12 @@ SENSORS: dict[str, SensorSpec] = {
     # tripMeter1/2 的单位是 **0.1 km**，不是 km：2026-12-12 用总里程交叉验证，
     # 8 天里 odometer +172 km 而 tripMeter1 +1721（÷10 = 172.1），按天也一一对上。
     # 不换算的话屏上会放大 10 倍（39429 应为 3942.9 km），见 docs 05 §5.20。
-    "trip1": SensorSpec("runningStatus.tripMeter1", "里程·小计里程 1", "km", "distance", "mdi:map-marker-path", scale=0.1),
-    "trip2": SensorSpec("runningStatus.tripMeter2", "里程·小计里程 2", "km", "distance", "mdi:map-marker-path", scale=0.1),
+    #
+    # 命名（2026-12-12 用户拍板）：tripMeter1 = 长期累计（只增）、tripMeter2 = 本次行程
+    # （每次发车自动清零）。显示名带语义，不用「小计里程 1/2」这种靠编号猜的写法；
+    # 只改显示名，entity_id 仍是 ..._xiao_ji_li_cheng_1/2，旧自动化不受影响。
+    "trip1": SensorSpec("runningStatus.tripMeter1", "里程·累计行程", "km", "distance", "mdi:map-marker-path", scale=0.1),
+    "trip2": SensorSpec("runningStatus.tripMeter2", "里程·本次行程", "km", "distance", "mdi:map-marker-path", scale=0.1),
     "avg_speed": SensorSpec("runningStatus.avgSpeed", "里程·平均车速", "km/h", "speed", "mdi:speedometer"),
     "avg_fuel": SensorSpec("runningStatus.aveFuelConsumption", "能耗·平均油耗", "L/100km", None, "mdi:fuel"),
     "soc": SensorSpec("electricVehicleStatus.stateOfCharge", "能耗·电量", "%", "battery", "mdi:battery"),
