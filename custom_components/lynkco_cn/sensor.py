@@ -201,16 +201,21 @@ class LynkParkTimeSensor(LynkEntity, SensorEntity):
 
 
 class LynkParkDurationSensor(LynkEntity, SensorEntity):
-    """How long the car has been parked (minutes), computed from `parkTime`.
+    """How long the car has been parked (hours), computed from `parkTime`.
 
     `停车时间` answers "when", this one answers "for how long" — the same pair
     the App shows under 基础信息.
+
+    Unit is **hours with one decimal** (2026-12-12, was minutes): observed park
+    durations run 0–803 min (13.4 h), and `212.00 min` reads far worse than
+    `3.5 h`. 0.1 h = 6 min granularity; short stops still show e.g. `0.4 h`.
     """
 
     _attr_name = "位置·停车时长"
     _attr_icon = "mdi:timer-sand"
     _attr_device_class = SensorDeviceClass.DURATION
-    _attr_native_unit_of_measurement = "min"
+    _attr_native_unit_of_measurement = "h"
+    _attr_suggested_display_precision = 1
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(self, coordinator: LynkCoordinator) -> None:
@@ -218,7 +223,7 @@ class LynkParkDurationSensor(LynkEntity, SensorEntity):
         self._attr_unique_id = "vehicle_park_duration"
 
     @property
-    def native_value(self) -> int | None:
+    def native_value(self) -> float | None:
         if _vehicle_active(self.coordinator):
             return None
         raw = dig(self.coordinator.data, "basic.parkTime")
@@ -230,7 +235,7 @@ class LynkParkDurationSensor(LynkEntity, SensorEntity):
             return None
         if ts > 1e12:        # 毫秒 → 秒
             ts /= 1000
-        return max(int((time.time() - ts) / 60), 0)
+        return max(round((time.time() - ts) / 3600, 1), 0.0)
 
 
 class LynkTodayDistanceSensor(LynkEntity, SensorEntity):
