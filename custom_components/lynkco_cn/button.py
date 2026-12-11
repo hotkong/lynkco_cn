@@ -32,7 +32,10 @@ class LynkRefreshButton(LynkEntity, ButtonEntity):
     """按一下 = 立刻请求一次车况（绕过轮询周期）。"""
 
     _attr_name = "刷新车况"
-    _attr_icon = "mdi:car-sync"
+    # 用标准刷新图标。原来写的 `mdi:car-sync` 在 MDI 里不存在（2026-12-12 核对
+    # hass_frontend/static/mdi 全量 7449 个图标：car-sync 无、refresh 有），
+    # 前端拿不到图形就渲染成空白，看起来像"没图标"。备选：refresh-circle / autorenew。
+    _attr_icon = "mdi:refresh"
     _attr_should_poll = False
 
     def __init__(self, coordinator: LynkCoordinator) -> None:
