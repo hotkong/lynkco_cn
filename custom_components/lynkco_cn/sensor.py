@@ -386,7 +386,13 @@ class LynkPlateSensor(LynkEntity, SensorEntity):
 
 
 class LynkRawStatusSensor(LynkEntity, SensorEntity):
-    """Raw control-lock code in the state; fields with unknown meaning in attributes."""
+    """Raw control-lock code in the state; undecoded fields + full payload in attrs.
+
+    The named attributes are the codes whose meaning is still unclear; ``raw``
+    carries the whole status payload (57 leaves at 2026-12-12) so nothing has to
+    be dug out of the coordinator by hand. The payload is ~1.5 KB, well under
+    the recorder's ~16 KB attribute cap, so it survives in the history.
+    """
 
     _attr_name = "原始状态"
     _attr_icon = "mdi:code-json"
@@ -415,4 +421,9 @@ class LynkRawStatusSensor(LynkEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {name: dig(self.coordinator.data, path) for name, path in self._FIELDS.items()}
+        attrs: dict[str, Any] = {
+            name: dig(self.coordinator.data, path) for name, path in self._FIELDS.items()
+        }
+        # 全量快照：接口返回什么就放什么，避免「诊断实体只露 9 个字段」的误解
+        attrs["raw"] = self.coordinator.data
+        return attrs
