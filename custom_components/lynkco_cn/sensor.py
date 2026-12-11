@@ -386,29 +386,22 @@ class LynkPlateSensor(LynkEntity, SensorEntity):
 
 
 class LynkRawStatusSensor(LynkEntity, SensorEntity):
-    """Raw control-lock code in the state; undecoded fields + full payload in attrs.
+    """The whole vehicle-status payload, untouched, for diagnostics only.
 
-    The named attributes are the codes whose meaning is still unclear; ``raw``
-    carries the whole status payload (57 leaves at 2026-12-12) so nothing has to
-    be dug out of the coordinator by hand. The payload is ~1.5 KB, well under
-    the recorder's ~16 KB attribute cap, so it survives in the history.
+    No field is picked, renamed or converted: ``raw`` is the API ``data`` object
+    verbatim (9 sections, 57 leaves, ~1.7 KB at 2026-12-12). It has to live in
+    an attribute because HA rejects any state longer than 255 characters
+    (``homeassistant.core.MAX_LENGTH_STATE_STATE``), so the state is just the
+    payload's own ``updateTime`` — also untouched, no reformatting.
+
+    Disabled by default: it is a big JSON blob, not something to pollute the
+    device page with. Enable it from the entity registry when debugging.
     """
 
     _attr_name = "原始状态"
     _attr_icon = "mdi:code-json"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    _FIELDS = {
-        "brake_fluid": "additionalMaintenanceStatus.brakeFluidLevelStatus",
-        "washer_fluid": "additionalMaintenanceStatus.washerFluidLevelStatus",
-        "electric_park_brake": "drivingSafetyStatus.electricParkBrakeStatus",
-        "engine_status": "basic.engineStatus",
-        "trunk_lock": "drivingSafetyStatus.trunkLockStatus",
-        "sunroof_open": "climateStatus.sunroofOpenStatus",
-        "preclimate": "climateStatus.preClimateActive",
-        "journal_log_state": "basic.journalLogState",
-        "usage_mode": "basic.usageMode",
-    }
+    _attr_entity_registry_enabled_default = False
 
     def __init__(self, coordinator: LynkCoordinator) -> None:
         super().__init__(coordinator)
@@ -416,14 +409,12 @@ class LynkRawStatusSensor(LynkEntity, SensorEntity):
 
     @property
     def native_value(self) -> str | None:
-        value = dig(self.coordinator.data, "drivingSafetyStatus.centralLockingStatus")
+        # 只能是短标量：整份 JSON 超过 HA 的 255 字符状态上限
+        data = self.coordinator.data or {}
+        value = data.get("updateTime")
         return None if value is None else str(value)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        attrs: dict[str, Any] = {
-            name: dig(self.coordinator.data, path) for name, path in self._FIELDS.items()
-        }
-        # 全量快照：接口返回什么就放什么，避免「诊断实体只露 9 个字段」的误解
-        attrs["raw"] = self.coordinator.data
-        return attrs
+        # 原样透出接口 data：不挑字段、不改名、不换算
+        return {"raw": self.coordinator.data}
