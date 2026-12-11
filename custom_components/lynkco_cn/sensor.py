@@ -100,6 +100,8 @@ class LynkSensor(LynkEntity, SensorEntity):
             return value
         if num == SENTINEL_FFFF:      # 0xFFFF = 车辆休眠时的“无效”值
             return None
+        if self._spec.scale != 1.0:   # 接口单位 ≠ HA 单位（小计里程是 0.1 km）
+            return round(num * self._spec.scale, 1)
         if self._spec.device_class is None and self._spec.unit is None:
             return int(num)
         return num

@@ -171,6 +171,10 @@ class SensorSpec(NamedTuple):
 
     ``device_class`` stays a plain string so this module keeps working without
     importing homeassistant (the platform layer converts it to the enum).
+
+    ``scale`` multiplies the raw payload value before it is published. Use it
+    for fields whose API unit differs from the HA unit (e.g. trip meters are
+    reported in 0.1 km); leave it at 1.0 for a straight passthrough.
     """
 
     path: str
@@ -179,6 +183,7 @@ class SensorSpec(NamedTuple):
     device_class: str | None = None
     icon: str | None = None
     diagnostic: bool = False
+    scale: float = 1.0
 
 
 class BinarySensorSpec(NamedTuple):
@@ -199,8 +204,11 @@ SENSORS: dict[str, SensorSpec] = {
     "odometer": SensorSpec("additionalMaintenanceStatus.odometer", "里程·总里程", "km", "distance", "mdi:counter"),
     "coolant_temp": SensorSpec("runningStatus.engineCoolantTemperature", "车况·水温", "°C", "temperature"),
     "speed": SensorSpec("basic.speed", "车况·车速", "km/h", "speed", "mdi:speedometer"),
-    "trip1": SensorSpec("runningStatus.tripMeter1", "里程·小计里程 1", "km", "distance", "mdi:map-marker-path"),
-    "trip2": SensorSpec("runningStatus.tripMeter2", "里程·小计里程 2", "km", "distance", "mdi:map-marker-path"),
+    # tripMeter1/2 的单位是 **0.1 km**，不是 km：2026-12-12 用总里程交叉验证，
+    # 8 天里 odometer +172 km 而 tripMeter1 +1721（÷10 = 172.1），按天也一一对上。
+    # 不换算的话屏上会放大 10 倍（39429 应为 3942.9 km），见 docs 05 §5.20。
+    "trip1": SensorSpec("runningStatus.tripMeter1", "里程·小计里程 1", "km", "distance", "mdi:map-marker-path", scale=0.1),
+    "trip2": SensorSpec("runningStatus.tripMeter2", "里程·小计里程 2", "km", "distance", "mdi:map-marker-path", scale=0.1),
     "avg_speed": SensorSpec("runningStatus.avgSpeed", "里程·平均车速", "km/h", "speed", "mdi:speedometer"),
     "avg_fuel": SensorSpec("runningStatus.aveFuelConsumption", "能耗·平均油耗", "L/100km", None, "mdi:fuel"),
     "soc": SensorSpec("electricVehicleStatus.stateOfCharge", "能耗·电量", "%", "battery", "mdi:battery"),
