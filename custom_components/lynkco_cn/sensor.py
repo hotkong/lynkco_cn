@@ -260,9 +260,14 @@ class LynkTodayDistanceSensor(LynkEntity, SensorEntity):
 
 
 class LynkLastTripSensor(LynkEntity, SensorEntity):
-    """Distance of the most recent trip; times/speed/consumption go in attributes."""
+    """Distance of the last completed trip; times/speed/consumption in attributes.
 
-    _attr_name = "里程·最近行程"
+    Named 「里程·上次行程」 to pair with 「里程·本次行程」 (`tripMeter2`, which is
+    live and resets on every ignition): this one comes from the trip-record API
+    and only changes when a trip *ends*. entity_id/unique_id unchanged.
+    """
+
+    _attr_name = "里程·上次行程"
     _attr_icon = "mdi:routes"
     _attr_device_class = SensorDeviceClass.DISTANCE
     _attr_native_unit_of_measurement = "km"

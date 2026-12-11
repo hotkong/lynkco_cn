@@ -414,7 +414,7 @@ async def favorite_vehicles(session: aiohttp.ClientSession, jwt: str,
 async def fetch_trips(session: aiohttp.ClientSession, jwt: str, device_id: str,
                       vehicle_identifier: str, vehicle_series: str,
                       start_ms: int, end_ms: int, page_size: int = 20) -> list[dict[str, Any]] | None:
-    """行程记录（今日里程 / 最近行程用）。
+    """行程记录（今日里程 / 上次行程用）。
 
     ⚠️ 两个签名坑（2026-12-08 实测，改这个接口前务必读）：
       1. **gric-hf-api 的 POST 不把 body 纳入待签串** —— `_gric_sign` 不传 body；

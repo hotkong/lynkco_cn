@@ -277,7 +277,7 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # 行程记录要等行程**结束**才会有新条目：所以行车中每一轮都允许重拉
         # （真正请求受 _TRIP_INTERVAL 节流），并在「刚停下」的那一轮再补一次，
-        # 否则 今日里程/最近行程 会停在开车前的数字上。
+        # 否则 今日里程/上次行程 会停在开车前的数字上。
         if moving or self._was_moving:
             self._trips_dirty = True
         self._was_moving = moving
