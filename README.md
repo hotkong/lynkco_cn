@@ -50,6 +50,17 @@
 >
 > 填错时添加流程会直接提示：3 个必填项必须填写，签名密钥必须是 32 位十六进制字符。
 
+### 签名参数去哪里取（只指路，不含密钥值）
+
+本仓库不提供、也不内置任何密钥值。下面只是公开项目与提取路线的指路，请自行判断并遵守各项目的许可与厂商条款；拿到的值只填进你自己的 HA，不要贴到公开仓库、群或帖子里。
+
+- **登录密钥 ID + 登录密钥**：公开项目 [`yujiejobs/lynk_sign_docker`](https://github.com/yujiejobs/lynk_sign_docker) 的 [`ql_lynk.py`](https://github.com/yujiejobs/lynk_sign_docker/blob/main/ql_lynk.py) 顶部常量区有 `CA_KEY` / `CA_SECRET`；[`sy5t4w-del/lynk_auto_sign`](https://github.com/sy5t4w-del/lynk_auto_sign) 里也有同一对。
+- **车辆接口签名密钥（32 位十六进制）**：这个值不在公开项目里。可用 [`githubwkk/LynkCoHelper`](https://github.com/githubwkk/LynkCoHelper) 的 [`extract_gric_key.py`](https://github.com/githubwkk/LynkCoHelper/blob/main/LynkCoHelper/tools/extract_gric_key.py)：`scan` 子命令会从已登录的 App 内存里找候选，并用 HMAC 复算签名自动验证（adb 连真机或模拟器；默认打码，`--show` 才输出明文）；也可以 root 后用 LSPosed/Frida hook `javax.crypto.Mac` 自己抓。
+- **续期访问码（可选兜底）**：需要时同样可从 `yujiejobs/lynk_sign_docker` 的 `ql_lynk.py` 取 `APP_CODE`；不填不影响正常续期。
+- **车辆标识 AES key/iv**：算法常量，已内置，不需要填。
+
+> 这些密钥可能随 App 版本变化；App 升级后按原路线重新获取，再到集成条目「重新配置」更新即可，不必重新登录。`sy5t4w-del/lynk_auto_sign` 没有 LICENSE，参考前请留意。
+
 ## 选项
 
 | 选项 | 说明 |
