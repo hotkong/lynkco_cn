@@ -65,16 +65,21 @@ def _device_id(entry: ConfigEntry) -> str:
 
 
 def _seed_auth_state(entry: ConfigEntry) -> None:
-    """把配置条目里的登录态写进状态文件（新装或重新登录时）。
+    """把配置条目里的登录态写进状态文件（仅当状态文件还没有登录态时）。
 
-    如果文件里已有**不同**的 refreshToken（用户重新登录过），以条目为准；
-    否则保留文件——那里有滚动后的最新 token。
+    续期可能换发新的 refreshToken（2026-12-14 实测当前服务端值未变、只顺延到期）
+    并写入状态文件，而 config entry 只在配置流程
+    （登录/重新配置）时更新，里面仍是登录那一刻的旧 token。因此一旦状态文件
+    已有 refreshToken，就必须以它为准——绝不能拿 entry 覆盖滚动后的 token，
+    否则续期后重启/重载条目会退回旧 token（2026-12-14 发现并修复）。
+    配置流程在创建/更新条目之前已经调用 `save_state()`，所以重新登录时
+    状态文件也会先被更新，不需要靠 entry 来覆盖。
     """
     data = entry.data
     if not data.get("refresh_token"):
         return
     state = lynk_auth.load_state()
-    if state.get("refresh_token") == data["refresh_token"]:
+    if state.get("refresh_token"):
         return
     seeded = {key: data[key] for key in _SEED_KEYS if data.get(key)}
     if data.get("token"):
@@ -84,14 +89,20 @@ def _seed_auth_state(entry: ConfigEntry) -> None:
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """把旧条目（v1）升到 v2，仅改版本号，不改实体。
+    """把旧条目升到当前版本（v3），不改实体。
 
-    配置流程现在是 VERSION=2；没有这个 handler 时，v1 条目会报
+    - v1 → v2：仅版本号；
+    - v2 → v3：仅版本号；`app_code` 现在改为可选兜底，不再删除旧值。
+
+    配置流程现在是 VERSION=3；没有这个 handler 时，旧条目会报
     “Migration handler not found”。
     """
     if entry.version < 2:
         hass.config_entries.async_update_entry(entry, version=2)
         _LOGGER.info("lynkco: bumped entry %s to version 2", entry.entry_id)
+    if entry.version < 3:
+        hass.config_entries.async_update_entry(entry, version=3)
+        _LOGGER.info("lynkco: bumped entry %s to version 3", entry.entry_id)
     return True
 
 
@@ -121,8 +132,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: LynkConfigEntry) -> bool
     lynk_auth.configure_credentials(
         ca_key=entry.data.get(CONF_CA_KEY, ""),
         ca_secret=entry.data.get(CONF_CA_SECRET, ""),
-        app_code=entry.data.get(CONF_APP_CODE, ""),
         gric_secret=entry.data.get(CONF_GRIC_SECRET, ""),
+        app_code=entry.data.get(CONF_APP_CODE, ""),
     )
     missing = lynk_auth.missing_credentials()
     if missing:
@@ -184,7 +195,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: LynkConfigEntry) -> boo
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """删除集成条目时，清理集成自己写在配置目录里的运行态文件。
 
-    HA 删条目时会连带删除 entry.data（含 4 个签名参数），但**不会**删除集成
+    HA 删条目时会连带删除 entry.data（含 3 个签名参数），但**不会**删除集成
     用普通文件 I/O 写出来的东西。这里把 refreshToken/JWT 状态文件和 token
     热加载文件一并删掉，避免「删了集成、凭据还在磁盘上」。
     多条目（未来多车）时只在最后一条被删时清理，避免误删别的条目的状态。

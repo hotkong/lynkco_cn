@@ -2,9 +2,12 @@
 
 Chain (each hop uses a different auth scheme — do not mix them up):
 
-    refreshToken (28d, rotating)  --APPCODE-->  app-services session token (~30min)
+    refreshToken (30d, sliding)  --CA sign-->   app-services session token (~30min)
     session token  --CA sign-->  accessCode
     accessCode     --GRIC sign-->  7-day JWT (what gric-hf-api accepts)
+
+  2026-12-14 real renewal observation: the refreshToken *value* stayed the same;
+  only its expiry slid forward (30 days from the refresh).
 
 Keeping this inside HA means no PC / adb / cron is needed after the first
 seed: the state lives in a JSON file inside the HA config directory.
@@ -24,7 +27,13 @@ from typing import Any
 
 import aiohttp
 
-from .const import CONF_APP_CODE, CONF_CA_KEY, CONF_CA_SECRET, CONF_GRIC_SECRET
+from .const import (
+    CONF_APP_CODE,
+    CONF_CA_KEY,
+    CONF_CA_SECRET,
+    CONF_GRIC_SECRET,
+    CREDENTIAL_FIELDS,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,35 +62,36 @@ GET_TOKEN_PATH = "/ms-midground-user/api/v1.0/user/auth/get/token"
 HF_BASE = "https://gric-hf-api.geely.com"      # 车况/行程/流量所在网关（与 GRIC_BASE 不同主机）
 
 # ------------------------------------------------------------------ 签名参数
-# 4 个厂商签名参数由用户在配置流程里填写，存在 config entry 里，随安装导入；
+# 3 个必填厂商签名参数由用户在配置流程里填写，存在 config entry 里，随安装导入；
 # 本仓库**不含**任何密钥。车辆标识的 AES key/iv 是算法常量（跟 App 版本走），
 # 不是用户机密，继续内置在文件末尾的 vehicle_identifier() 里。
+# APP_CODE 可选：主路径是 CA 签名；配置了它且 CA 续期失败时作为兜底。
 _CREDENTIALS: dict[str, str] = {
     CONF_CA_KEY: "",
     CONF_CA_SECRET: "",
-    CONF_APP_CODE: "",
     CONF_GRIC_SECRET: "",
+    CONF_APP_CODE: "",
 }
 
 
 def configure_credentials(
     ca_key: str = "",
     ca_secret: str = "",
-    app_code: str = "",
     gric_secret: str = "",
+    app_code: str = "",
 ) -> None:
     """把配置条目里的签名参数注入本模块（setup / 配置流程 / 重新配置时调用）。"""
     _CREDENTIALS.update({
         CONF_CA_KEY: str(ca_key or "").strip(),
         CONF_CA_SECRET: str(ca_secret or "").strip(),
-        CONF_APP_CODE: str(app_code or "").strip(),
         CONF_GRIC_SECRET: str(gric_secret or "").strip(),
+        CONF_APP_CODE: str(app_code or "").strip(),
     })
 
 
 def missing_credentials() -> list[str]:
-    """返回还缺哪些签名参数（字段名，不含值）。"""
-    return [name for name, value in _CREDENTIALS.items() if not value]
+    """返回还缺哪些**必填**签名参数（字段名，不含值；APP_CODE 可选）。"""
+    return [name for name in CREDENTIAL_FIELDS if not _CREDENTIALS.get(name)]
 
 
 def credentials_configured() -> bool:
@@ -138,7 +148,7 @@ def save_token_file(path: str, payload: dict[str, Any]) -> None:
 def remove_runtime_files(token_file: str = "") -> list[str]:
     """删除集成自己写在配置目录里的运行态文件（删除集成条目时调用）。
 
-    HA 只会删掉 config entry（4 个签名参数在 entry.data 里，随之删除），
+    HA 只会删掉 config entry（3 个签名参数在 entry.data 里，随之删除），
     不会碰集成自己用 open() 写出来的文件，所以要在 async_remove_entry 里
     主动清理，否则删了集成、refreshToken/JWT 还留在磁盘上。
     """
@@ -243,18 +253,9 @@ def _gric_sign(method: str, path: str, headers: dict[str, str], body: str = "") 
 
 
 # -------------------------------------------------------------------- steps
-async def _refresh_session(session: aiohttp.ClientSession, state: dict[str, Any]) -> bool:
-    rt = state.get("refresh_token") or ""
-    if not rt:
-        _LOGGER.error("lynkco: no refresh_token in %s", _auth_file)
-        return False
-    if not _CREDENTIALS[CONF_APP_CODE]:
-        _LOGGER.error("lynkco: 缺少续期访问码（app_code），请在集成条目里重新配置")
-        return False
-    device_id = state.get("app_device_id") or str(uuid.uuid4())
-    params = {"refreshToken": rt, "deviceId": device_id,
-              "deviceType": "Android", "appVersion": "4.3.1"}
-    headers = {
+def _appcode_headers(device_id: str) -> dict[str, str]:
+    """旧版 refresh 用的 APPCODE 头；仅在配置了 app_code 且 CA 续期失败时兜底。"""
+    return {
         "Authorization": f"APPCODE {_CREDENTIALS[CONF_APP_CODE]}",
         "accept": "application/json",
         "content-type": "application/json; charset=UTF-8",
@@ -268,11 +269,67 @@ async def _refresh_session(session: aiohttp.ClientSession, state: dict[str, Any]
         "gl_app_build": "403101550",
         "x-ca-version": "1",
     }
-    async with session.get(OAUTH_BASE + REFRESH_PATH, params=params, headers=headers,
-                           timeout=aiohttp.ClientTimeout(total=25)) as resp:
-        data = await resp.json(content_type=None)
+
+
+async def _refresh_once(
+    session: aiohttp.ClientSession,
+    params: dict[str, str],
+    headers: dict[str, str],
+) -> tuple[dict[str, Any] | None, str, bool]:
+    """试一种续期认证方式。
+
+    返回 (响应 JSON | None, 错误描述, 是否允许换下一种认证)。
+    只有收到响应但解析/业务失败时才允许兜底；连接层错误不换认证（同一主机，
+    重试只会把超时翻倍）。
+    """
+    try:
+        async with session.get(OAUTH_BASE + REFRESH_PATH, params=params, headers=headers,
+                               timeout=aiohttp.ClientTimeout(total=25)) as resp:
+            data = await resp.json(content_type=None)
+    except (ValueError, aiohttp.ContentTypeError) as err:
+        return None, f"non-JSON response ({type(err).__name__})", True
+    except (aiohttp.ClientError, TimeoutError) as err:
+        return None, f"connection error ({type(err).__name__}: {err})", False
+    if not isinstance(data, dict):
+        return None, "unexpected response type", True
     if str(data.get("code")) != "success":
-        _LOGGER.warning("lynkco: refresh failed: %s", data.get("message"))
+        return None, f"code={data.get('code')!r} message={data.get('message')!r}", True
+    return data, "", True
+
+
+async def _refresh_session(session: aiohttp.ClientSession, state: dict[str, Any]) -> bool:
+    rt = state.get("refresh_token") or ""
+    if not rt:
+        _LOGGER.error("lynkco: no refresh_token in %s", _auth_file)
+        return False
+    device_id = state.get("app_device_id") or str(uuid.uuid4())
+    params = {"refreshToken": rt, "deviceId": device_id,
+              "deviceType": "Android", "appVersion": "4.3.1"}
+    # 主路径：CA 签名（2026-12-14 实测可用）。配置了 APP_CODE 时作为兜底：
+    # CA 签名/网关层失败才再试一次 APPCODE；网络层错误不重试（同一主机，重试无意义）。
+    attempts: list[tuple[str, dict[str, str]]] = [
+        ("CA signature", _ca_headers("GET", REFRESH_PATH, params, "")),
+    ]
+    if _CREDENTIALS.get(CONF_APP_CODE):
+        attempts.append(("APPCODE", _appcode_headers(device_id)))
+
+    data: dict[str, Any] | None = None
+    errors: list[str] = []
+    for index, (name, headers) in enumerate(attempts):
+        payload, error, can_fallback = await _refresh_once(session, params, headers)
+        if payload is not None:
+            data = payload
+            if index:
+                _LOGGER.warning("lynkco: refresh succeeded via %s fallback", name)
+            break
+        errors.append(f"{name}: {error}")
+        if index == 0 and len(attempts) > 1:
+            if not can_fallback:
+                break
+            _LOGGER.warning("lynkco: %s refresh failed (%s); trying %s fallback",
+                            name, error, attempts[1][0])
+    if data is None:
+        _LOGGER.warning("lynkco: refresh failed: %s", "; ".join(errors))
         return False
     dto = (data.get("data") or {}).get("centerTokenDto") or {}
     state["access_token"] = dto.get("token") or state.get("access_token")
@@ -328,6 +385,9 @@ async def renew(session: aiohttp.ClientSession, state: dict[str, Any]) -> str | 
     if not state.get("access_token") or exp_ts - time.time() < 300:
         if not await _refresh_session(session, state):
             return None
+        # refresh 可能已换发新的 refreshToken / 顺延到期时间；先落盘。
+        # 后续 access-code 或 get/token 一旦失败，进程重启也不能把新 token 丢掉。
+        save_state(state)
     code = await _access_code(session, state)
     if not code:
         return None
@@ -354,7 +414,7 @@ VEH_AES_IV = b"765a61ce8a29a2e1"
 
 async def login(session: aiohttp.ClientSession, mobile: str, code: str,
                 app_device_id: str) -> dict[str, Any] | None:
-    """短信验证码登录 → centerTokenDto（会话 token + 28 天 refreshToken）。"""
+    """短信验证码登录 → centerTokenDto（会话 token + 30 天 refreshToken）。"""
     if not (_CREDENTIALS[CONF_CA_KEY] and _CREDENTIALS[CONF_CA_SECRET]):
         _LOGGER.error("lynkco: 缺少登录密钥（ca_key / ca_secret），无法登录")
         return None

@@ -1,12 +1,13 @@
-"""Config flow：手机号 + 短信验证码 + 4 个签名参数，一步接入。
+"""Config flow：手机号 + 短信验证码 + 3 个必填签名参数（可选续期访问码兜底），一步接入。
 
 流程：
-  1. `mobileCodeLogin` 登录 → 会话 token + 28 天 refreshToken
+  1. `mobileCodeLogin` 登录 → 会话 token + 30 天 refreshToken
   2. refreshToken → accessCode → 7 天 JWT
   3. favorite-vehicles → VIN / 车型代码 → 算出车辆头
   4. 写 config entry（含签名参数）；日常续期由 coordinator + auth.py 自己完成
 
-签名参数（登录密钥 ID / 登录密钥 / 续期访问码 / 车辆接口签名密钥）由用户填写，
+签名参数（登录密钥 ID / 登录密钥 / 车辆接口签名密钥）由用户填写；
+另可选填续期访问码（APP_CODE），仅在 CA 续期失败时作兜底（见 auth._refresh_session）。
 随 config entry 保存，本仓库不内置任何厂商密钥。车辆标识用的 AES key/iv 是算法
 常量，不算用户机密，继续内置在 auth.py。
 """
@@ -52,10 +53,12 @@ from .const import (
     GEOCODE_PROVIDERS,
     MIN_FAST_INTERVAL,
     MIN_SCAN_INTERVAL,
+    OPTIONAL_CREDENTIAL_FIELDS,
 )
 
 _SECTION_ACCOUNT = "account"
 _SECTION_CREDENTIALS = "credentials"
+_ALL_CREDENTIAL_FIELDS = CREDENTIAL_FIELDS + OPTIONAL_CREDENTIAL_FIELDS
 _HEX32 = re.compile(r"^[0-9a-fA-F]{32}$")
 
 
@@ -85,12 +88,12 @@ def _flatten(user_input: dict[str, Any]) -> dict[str, Any]:
 
 
 def _normalize_credentials(flat: dict[str, Any]) -> dict[str, str]:
-    return {name: str(flat.get(name) or "").strip() for name in CREDENTIAL_FIELDS}
+    return {name: str(flat.get(name) or "").strip() for name in _ALL_CREDENTIAL_FIELDS}
 
 
 def _credentials_error(keys: dict[str, str]) -> str | None:
     """返回错误 key（对应 strings.json 的 error 段），None 表示通过。"""
-    if any(not value for value in keys.values()):
+    if any(not keys.get(name) for name in CREDENTIAL_FIELDS):
         return "missing_credentials"
     # 签名密钥直接参与 HMAC-SHA256，长度为 0 或非十六进制时签出来的值永远对不上，
     # 用户在界面上就能发现，别等到续期时才失败。
@@ -110,10 +113,10 @@ def _credentials_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
                 CONF_CA_SECRET, default=str(values.get(CONF_CA_SECRET) or "")
             ): _secret(),
             vol.Required(
-                CONF_APP_CODE, default=str(values.get(CONF_APP_CODE) or "")
-            ): _secret(),
-            vol.Required(
                 CONF_GRIC_SECRET, default=str(values.get(CONF_GRIC_SECRET) or "")
+            ): _secret(),
+            vol.Optional(
+                CONF_APP_CODE, default=str(values.get(CONF_APP_CODE) or "")
             ): _secret(),
         }
     )
@@ -175,7 +178,7 @@ _SECTION_POLLING = "polling"
 
 
 class LynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    VERSION = 2
+    VERSION = 3
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         errors: dict[str, str] = {}
@@ -317,7 +320,7 @@ class LynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        """更新 4 个签名参数，保留当前登录态（不必重新登录）。"""
+        """更新签名参数（含可选续期访问码），保留当前登录态（不必重新登录）。"""
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:

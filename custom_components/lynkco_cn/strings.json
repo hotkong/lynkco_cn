@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Lynk & Co (Geely CN)",
-        "description": "**Get the code on the app’s sign-in screen, but do not submit it there.**\n- Open the Lynk & Co app → sign-in screen → enter your phone number → tap “Get code”.\n- Do **not** submit; paste the 6-digit code below.\n\nThis integration ships **no credentials**: fill in the four signing parameters you obtained yourself (field meanings are noted below). The vehicle-identifier AES constants are built in and need no input.\n\nAfter adding, the token renews itself inside HA. **Note: if you later sign in on the phone app**, that crowds out HA’s renewal session — the already-issued JWT keeps reading vehicle data for about 7 days; after it expires, renewal fails and you must sign in once more in HA (which in turn crowds out that phone session).",
+        "description": "**Get the code on the app’s sign-in screen, but do not submit it there.**\n- Open the Lynk & Co app → sign-in screen → enter your phone number → tap “Get code”.\n- Do **not** submit; paste the 6-digit code below.\n\nThis integration ships **no credentials**: fill in the three required signing parameters you obtained yourself (field meanings are noted below). Optionally, add a renewal access code as a fallback if CA-signed renewal fails. The vehicle-identifier AES constants are built in and need no input.\n\nAfter adding, the token renews itself inside HA. **Note: if you later sign in on the phone app**, that crowds out HA’s renewal session — the already-issued JWT keeps reading vehicle data for about 7 days; after it expires, renewal fails and you must sign in once more in HA (which in turn crowds out that phone session).",
         "sections": {
           "account": {
             "name": "Account",
@@ -21,14 +21,14 @@
             "data": {
               "ca_key": "Sign-in key ID",
               "ca_secret": "Sign-in key",
-              "app_code": "Renewal access code",
-              "gric_secret": "Vehicle API signing key"
+              "gric_secret": "Vehicle API signing key",
+              "app_code": "Renewal access code (optional fallback)"
             },
             "data_description": {
-              "ca_key": "Identifies the key pair used to sign sign-in and access-code requests (a number).",
-              "ca_secret": "Secret paired with the sign-in key ID; signs sign-in and access-code requests.",
-              "app_code": "Access code used to renew the session token shortly before it expires.",
-              "gric_secret": "32-character hexadecimal key used to sign vehicle API requests (status, trips)."
+              "ca_key": "Identifies the key pair used to sign sign-in, access-code and token-renewal requests (a number).",
+              "ca_secret": "Secret paired with the sign-in key ID; signs sign-in, access-code and token-renewal requests.",
+              "gric_secret": "32-character hexadecimal key used to sign vehicle API requests (status, trips).",
+              "app_code": "Optional. Used only if CA-signed renewal fails; leave blank for normal use."
             }
           },
           "polling": {
@@ -48,21 +48,21 @@
       },
       "reconfigure": {
         "title": "Update Lynk & Co signing parameters",
-        "description": "Only the four signing parameters are updated. The current login is kept — no new SMS code is needed.",
+        "description": "Only the signing parameters are updated (the optional renewal access code can be left blank). The current login is kept — no new SMS code is needed.",
         "sections": {
           "credentials": {
             "name": "Signing parameters",
             "data": {
               "ca_key": "Sign-in key ID",
               "ca_secret": "Sign-in key",
-              "app_code": "Renewal access code",
-              "gric_secret": "Vehicle API signing key"
+              "gric_secret": "Vehicle API signing key",
+              "app_code": "Renewal access code (optional fallback)"
             },
             "data_description": {
-              "ca_key": "Identifies the key pair used to sign sign-in and access-code requests (a number).",
-              "ca_secret": "Secret paired with the sign-in key ID; signs sign-in and access-code requests.",
-              "app_code": "Access code used to renew the session token shortly before it expires.",
-              "gric_secret": "32-character hexadecimal key used to sign vehicle API requests (status, trips)."
+              "ca_key": "Identifies the key pair used to sign sign-in, access-code and token-renewal requests (a number).",
+              "ca_secret": "Secret paired with the sign-in key ID; signs sign-in, access-code and token-renewal requests.",
+              "gric_secret": "32-character hexadecimal key used to sign vehicle API requests (status, trips).",
+              "app_code": "Optional. Used only if CA-signed renewal fails; leave blank for normal use."
             }
           }
         }
@@ -72,7 +72,7 @@
       "invalid_auth": "Login failed: the verification code is wrong or expired",
       "cannot_connect": "Login succeeded but exchanging for a JWT failed. Please try again.",
       "no_vehicle": "No vehicle found on this account (or the vehicle is missing its series code)",
-      "missing_credentials": "All four signing parameters are required",
+      "missing_credentials": "The three required signing parameters must be filled in",
       "invalid_gric_secret": "The vehicle API signing key must be 32 hexadecimal characters",
       "fast_interval_not_faster": "The fast polling interval must be shorter than the normal polling interval."
     },

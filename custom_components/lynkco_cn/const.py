@@ -44,24 +44,28 @@ CONF_SCAN_INTERVAL = "scan_interval"
 # 签名参数（发布仓库里不含任何厂商密钥，全部由用户在配置流程里填写）
 CONF_CA_KEY = "ca_key"
 CONF_CA_SECRET = "ca_secret"
-CONF_APP_CODE = "app_code"
 CONF_GRIC_SECRET = "gric_secret"
+# 续期访问码（可选兜底）。主路径是 CA 签名；配置了它且 CA 续期失败时，
+# 集成会额外用 APPCODE 再试一次（见 auth._refresh_session）。
+CONF_APP_CODE = "app_code"
 
-# 需要用户提供的 4 个签名参数。车辆标识的 AES key/iv 是算法常量（跟 App 版本走），
+# 需要用户提供的 3 个签名参数。车辆标识的 AES key/iv 是算法常量（跟 App 版本走），
 # 不属于用户机密，因此继续内置在 auth.py，不在此列。
 CREDENTIAL_FIELDS: tuple[str, ...] = (
     CONF_CA_KEY,
     CONF_CA_SECRET,
-    CONF_APP_CODE,
     CONF_GRIC_SECRET,
 )
+
+# 非必填参数：留空即禁用对应兜底路径，不影响启动与日常续期。
+OPTIONAL_CREDENTIAL_FIELDS: tuple[str, ...] = (CONF_APP_CODE,)
 
 # 界面上显示的字段名（用于日志/报错，提示缺哪个）
 CREDENTIAL_LABELS: dict[str, str] = {
     CONF_CA_KEY: "登录密钥 ID",
     CONF_CA_SECRET: "登录密钥",
-    CONF_APP_CODE: "续期访问码",
     CONF_GRIC_SECRET: "车辆接口签名密钥",
+    CONF_APP_CODE: "续期访问码（可选兜底）",
 }
 
 # headers the app always sends (values are part of the signature)
