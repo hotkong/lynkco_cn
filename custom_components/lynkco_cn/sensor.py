@@ -382,11 +382,19 @@ class LynkPollModeSensor(LynkEntity, SensorEntity):
 
 
 class LynkPlateSensor(LynkEntity, SensorEntity):
-    """Licence plate, filled from favorite-vehicles during the config flow."""
+    """Licence plate, filled from favorite-vehicles during the config flow.
+
+    Disabled by default: it is diagnostic-only (the plate is already in the
+    device name) and HA conventions say pure-observability entities should not
+    pollute every install (公共规范 §7). ``enabled_default`` applies to the
+    **first registration only** — an already-enabled registry entry stays
+    enabled until it is disabled by hand (same boundary as 原始状态, 05 §5.17).
+    """
 
     _attr_name = "车牌"
     _attr_icon = "mdi:car"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
 
     def __init__(self, coordinator: LynkCoordinator) -> None:
         super().__init__(coordinator)
