@@ -17,7 +17,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, UnitOfDensity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -66,6 +66,7 @@ async def async_setup_entry(
             LynkUpdatedSensor(coordinator),
             LynkPollModeSensor(coordinator),
             LynkPlateSensor(coordinator),
+            LynkInteriorPM25Sensor(coordinator),
             LynkRawStatusSensor(coordinator),
         )
     )
@@ -403,6 +404,41 @@ class LynkPlateSensor(LynkEntity, SensorEntity):
     @property
     def native_value(self) -> str | None:
         return self.coordinator.plate or None
+
+
+class LynkInteriorPM25Sensor(LynkEntity, SensorEntity):
+    """Cabin PM2.5; `-1` means "sensor not present", not a reading.
+
+    The field exists in every status payload even on cars without the hardware,
+    where it is `-1`. Map negative values (and the generic 0xFFFF sentinel) to
+    unknown. Disabled by default: users whose car reports a value can enable it,
+    while unsupported cars would only ever show unknown.
+    """
+
+    _attr_name = "车况·车内 PM2.5"
+    _attr_icon = "mdi:air-filter"
+    _attr_device_class = SensorDeviceClass.PM25
+    _attr_native_unit_of_measurement = UnitOfDensity.MICROGRAMS_PER_CUBIC_METER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(self, coordinator: LynkCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = "vehicle_interior_pm25"
+
+    @property
+    def native_value(self) -> float | None:
+        raw = dig(self.coordinator.data, "pollutionStatus.interiorPM25")
+        if raw is None:
+            return None
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return None
+        if value < 0 or value == SENTINEL_FFFF:
+            return None
+        return value
 
 
 class LynkRawStatusSensor(LynkEntity, SensorEntity):
