@@ -223,7 +223,10 @@ SENSORS: dict[str, SensorSpec] = {
     "service_distance": SensorSpec("additionalMaintenanceStatus.distanceToService", "养护·剩余里程", "km", "distance", "mdi:wrench"),
     "service_days": SensorSpec("additionalMaintenanceStatus.daysToService", "养护·剩余天数", "d", "duration", "mdi:wrench"),
     # 内部/维护信息 → 设备页「诊断」卡片
-    "voltage": SensorSpec("additionalMaintenanceStatus.voltage", "12V 电压", "V", "voltage", "mdi:car-battery", diagnostic=True),
+    # 显示名对齐 App「发动机舱状态」里的「蓄电池」，同时保留原始字段 voltage 的语义。
+    # 实测 12.0–14.6 V（行驶充电时升到 14.x）；"12V" 只是标称电压，写进名字会误导。
+    # 只改显示名，unique_id（vehicle_voltage）与 entity_id（..._12v_dian_ya）保持不变。
+    "voltage": SensorSpec("additionalMaintenanceStatus.voltage", "车况·蓄电池电压", "V", "voltage", "mdi:car-battery", diagnostic=True),
 }
 
 # 约定：值 != 0 为该字段“触发”（开启/报警/运行…）。
@@ -279,4 +282,3 @@ INVERTED_SIGNALS: set[str] = {"engine_on"}
 # 停放快照里 basic.speed = 65535.0（车速不可能），同一快照其它字段正常。
 # 这类值一律按 unknown 处理，别让 65535 km/h 或“行驶中”的误判污染实体。
 SENTINEL_FFFF = 65535
-
