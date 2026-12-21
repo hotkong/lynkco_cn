@@ -109,6 +109,29 @@ VEHICLE_SERIES = ""
 # renew when the JWT has less than this left
 JWT_MARGIN = 12 * 3600
 
+# 服务端明确表示「这个登录会话已经失效，只能让用户重新登录」的业务码。
+# 只有这些才转成 ConfigEntryAuthFailed（HA 才会弹出重新授权）；
+# 网络错误、签名错误等仍按临时失败处理，等下一次轮询重试。
+REAUTH_ERROR_CODES = frozenset({
+    "user-crowded-out",              # 手机 App 手动登录，顶掉了 HA 的续期会话
+    "user_refresh_invalid_expired",  # refreshToken 过期（超过 30 天没用）
+    "user-login-invalid-expired",    # 会话 token 过期/无效
+})
+
+
+class LynkAuthError(Exception):
+    """服务端拒绝了当前登录会话——必须让用户重新输入手机号/验证码。"""
+
+    def __init__(self, code: str, message: str = "") -> None:
+        self.code = code
+        self.message = message
+        super().__init__(f"{code}: {message}" if message else code)
+
+
+def is_reauth_code(code: str | None) -> bool:
+    """业务码是否表示「登录已死」，而不是一次可重试的临时失败。"""
+    return str(code or "").strip().lower() in REAUTH_ERROR_CODES
+
 
 # ---------------------------------------------------------------- state file
 def load_state() -> dict[str, Any]:
@@ -293,6 +316,11 @@ async def _refresh_once(
     if not isinstance(data, dict):
         return None, "unexpected response type", True
     if str(data.get("code")) != "success":
+        code = str(data.get("code") or "")
+        message = str(data.get("message") or "")
+        if is_reauth_code(code):
+            # 会话本身被拒绝：换 APPCODE 认证方式也是同一个会话，不用再试。
+            raise LynkAuthError(code, message)
         return None, f"code={data.get('code')!r} message={data.get('message')!r}", True
     return data, "", True
 
@@ -301,7 +329,7 @@ async def _refresh_session(session: aiohttp.ClientSession, state: dict[str, Any]
     rt = state.get("refresh_token") or ""
     if not rt:
         _LOGGER.error("lynkco: no refresh_token in %s", _auth_file)
-        return False
+        raise LynkAuthError("missing-refresh-token", "no refresh_token in auth state")
     device_id = state.get("app_device_id") or str(uuid.uuid4())
     params = {"refreshToken": rt, "deviceId": device_id,
               "deviceType": "Android", "appVersion": "4.3.1"}
@@ -351,6 +379,9 @@ async def _access_code(session: aiohttp.ClientSession, state: dict[str, Any]) ->
         data = await resp.json(content_type=None)
     code = (data.get("data") or {}).get("accessCode")
     if not code:
+        payload_code = str(data.get("code") or "")
+        if is_reauth_code(payload_code):
+            raise LynkAuthError(payload_code, str(data.get("message") or ""))
         _LOGGER.warning("lynkco: access-code failed: %s", str(data)[:200])
     return code
 
@@ -371,8 +402,18 @@ async def _gric_jwt(session: aiohttp.ClientSession, code: str, device_id: str) -
     return (data.get("data") or {}).get("accessToken")
 
 
-async def renew(session: aiohttp.ClientSession, state: dict[str, Any]) -> str | None:
-    """Run the whole chain; returns the new JWT (also mutates + persists state)."""
+async def renew(
+    session: aiohttp.ClientSession,
+    state: dict[str, Any],
+    *,
+    save: bool = True,
+) -> str | None:
+    """Run the whole chain; returns the new JWT (also mutates + persists state).
+
+    `save=False` lets the config flow validate a fresh login (e.g. account
+    check) before writing the state file — otherwise a reauth with the wrong
+    account would already have replaced the stored login.
+    """
     missing = missing_credentials()
     if missing:
         _LOGGER.error(
@@ -387,7 +428,8 @@ async def renew(session: aiohttp.ClientSession, state: dict[str, Any]) -> str | 
             return None
         # refresh 可能已换发新的 refreshToken / 顺延到期时间；先落盘。
         # 后续 access-code 或 get/token 一旦失败，进程重启也不能把新 token 丢掉。
-        save_state(state)
+        if save:
+            save_state(state)
     code = await _access_code(session, state)
     if not code:
         return None
@@ -398,7 +440,8 @@ async def renew(session: aiohttp.ClientSession, state: dict[str, Any]) -> str | 
     state["jwt"] = jwt
     state["jwt_iat"] = int(time.time())
     state.setdefault("business_device_id", BUSINESS_DEVICE_ID)
-    save_state(state)
+    if save:
+        save_state(state)
     _LOGGER.info("lynkco: JWT renewed, valid until %s",
                  time.strftime("%Y-%m-%d %H:%M", time.localtime(jwt_exp(jwt))))
     return jwt

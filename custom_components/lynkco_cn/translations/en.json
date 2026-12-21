@@ -66,6 +66,18 @@
             }
           }
         }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate Lynk & Co",
+        "description": "The stored login session is no longer valid. Sign in once more with your phone number and a new SMS code. The existing signing parameters and vehicle information are kept.\n\n**Get the code on the app’s sign-in screen, but do not submit it there.** Open the Lynk & Co app → sign-in screen → enter your phone number → tap “Get code”; then paste the 6-digit code here.\n\nNote: signing in here replaces the phone app’s renewal session — the phone app keeps working until its current token expires (at most 7 days) and then asks you to sign in again. Avoid manually signing out or in on the phone so both can coexist.",
+        "data": {
+          "mobile": "Phone number",
+          "verification_code": "SMS verification code"
+        },
+        "data_description": {
+          "mobile": "The phone number you use to sign in to the Lynk & Co app.",
+          "verification_code": "The 6-digit code sent to your phone; request it in the app but do not submit it there."
+        }
       }
     },
     "error": {
@@ -74,7 +86,8 @@
       "no_vehicle": "No vehicle found on this account (or the vehicle is missing its series code)",
       "missing_credentials": "The three required signing parameters must be filled in",
       "invalid_gric_secret": "The vehicle API signing key must be 32 hexadecimal characters",
-      "fast_interval_not_faster": "The fast polling interval must be shorter than the normal polling interval."
+      "fast_interval_not_faster": "The fast polling interval must be shorter than the normal polling interval.",
+      "wrong_account": "That sign-in belongs to a different Lynk & Co account; the existing entry was not changed"
     },
     "abort": {
       "already_configured": "This account is already configured",

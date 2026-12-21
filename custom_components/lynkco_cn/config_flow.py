@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import re
 import uuid
 from typing import Any
 
+import aiohttp
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
@@ -54,12 +56,14 @@ from .const import (
     MIN_FAST_INTERVAL,
     MIN_SCAN_INTERVAL,
     OPTIONAL_CREDENTIAL_FIELDS,
+    TOKEN_FILE_NAME,
 )
 
 _SECTION_ACCOUNT = "account"
 _SECTION_CREDENTIALS = "credentials"
 _ALL_CREDENTIAL_FIELDS = CREDENTIAL_FIELDS + OPTIONAL_CREDENTIAL_FIELDS
 _HEX32 = re.compile(r"^[0-9a-fA-F]{32}$")
+_LOGGER = logging.getLogger(__name__)
 
 
 def _secret() -> TextSelector:
@@ -174,6 +178,14 @@ def _merged_options(existing: dict[str, Any], flat: dict[str, Any]) -> dict[str,
     return {**dict(existing), **_polling_options(flat)}
 
 
+def _save_token_cache(path: str, payload: dict[str, Any]) -> None:
+    """写 token 热加载副本；失败不能阻断登录（coordinator 仍会自己续期）。"""
+    try:
+        lynk_auth.save_token_file(path, payload)
+    except OSError as err:
+        _LOGGER.debug("lynkco: cannot write token cache %s: %s", path, err)
+
+
 _SECTION_POLLING = "polling"
 
 
@@ -230,13 +242,23 @@ class LynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         lynk_auth.configure_state_path(self.hass.config.path(lynk_auth.AUTH_FILE_NAME))
         lynk_auth.configure_credentials(**keys)
 
-        state = await lynk_auth.login(session, mobile, code, device_id)
+        try:
+            state = await lynk_auth.login(session, mobile, code, device_id)
+        except (aiohttp.ClientError, TimeoutError):
+            state = None
+            errors["base"] = "cannot_connect"
+        else:
+            if not state:
+                errors["base"] = "invalid_auth"
         if not state:
-            errors["base"] = "invalid_auth"
+            errors.setdefault("base", "invalid_auth")
             return self.async_show_form(
                 step_id="user", data_schema=self._user_schema(), errors=errors
             )
-        jwt = await lynk_auth.renew(session, state)
+        try:
+            jwt = await lynk_auth.renew(session, state)
+        except (aiohttp.ClientError, TimeoutError, lynk_auth.LynkAuthError):
+            jwt = None
         if not jwt:
             errors["base"] = "cannot_connect"
             return self.async_show_form(step_id="user", data_schema=self._user_schema(), errors=errors)
@@ -256,6 +278,17 @@ class LynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         state["vehicle_identifier"] = identifier
         state["vehicle_series"] = series
         lynk_auth.save_state(state)
+        # 同步热加载文件，否则 coordinator 启动时 _refresh_credentials() 会用
+        # 磁盘上的旧 JWT 覆盖刚保存的新登录态，白白多一次 401 + 强制续期。
+        _save_token_cache(
+            self.hass.config.path(TOKEN_FILE_NAME),
+            {
+                "token": jwt,
+                "device_id": business_device,
+                "vehicle_identifier": identifier,
+                "vehicle_series": series,
+            },
+        )
 
         new_data = {
             "refresh_token": state["refresh_token"],
@@ -315,6 +348,127 @@ class LynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Schema(_polling_fields()), {"collapsed": True}
                 ),
             }
+        )
+
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> FlowResult:
+        """HA 在续期被服务端拒绝时启动这个流程（ConfigEntryAuthFailed）。"""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """重新输入手机号 + 短信验证码；保留现有签名参数与车辆信息。"""
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            mobile = str(user_input[CONF_MOBILE]).strip()
+            code = str(user_input[CONF_VERIFICATION_CODE]).strip()
+            keys = _normalize_credentials(dict(entry.data))
+            credentials_error = _credentials_error(keys)
+            if credentials_error:
+                errors["base"] = credentials_error
+            else:
+                session = async_get_clientsession(self.hass)
+                lynk_auth.configure_state_path(
+                    self.hass.config.path(lynk_auth.AUTH_FILE_NAME)
+                )
+                lynk_auth.configure_credentials(**keys)
+                old_state = lynk_auth.load_state()
+                device_id = str(old_state.get("app_device_id") or uuid.uuid4())
+                try:
+                    state = await lynk_auth.login(
+                        session, mobile, code, device_id
+                    )
+                except (aiohttp.ClientError, TimeoutError):
+                    state = None
+                    errors["base"] = "cannot_connect"
+                else:
+                    if not state:
+                        errors["base"] = "invalid_auth"
+                    else:
+                        try:
+                            # 先不落盘：确认账号一致（claims.sub）之后才写 state，
+                            # 否则换错账号时旧的登录态已经被覆盖。
+                            jwt = await lynk_auth.renew(session, state, save=False)
+                        except (
+                            aiohttp.ClientError,
+                            TimeoutError,
+                            lynk_auth.LynkAuthError,
+                        ):
+                            jwt = None
+                        if not jwt:
+                            errors["base"] = "cannot_connect"
+                        else:
+                            claims = _jwt_claims(jwt)
+                            account = str(claims.get("sub") or "").strip()
+                            if (
+                                account
+                                and entry.unique_id
+                                and account != str(entry.unique_id)
+                            ):
+                                errors["base"] = "wrong_account"
+                            else:
+                                business_device = str(
+                                    claims.get("deviceId")
+                                    or old_state.get("business_device_id")
+                                    or entry.data.get("business_device_id")
+                                    or device_id
+                                )
+                                state.update({
+                                    "jwt": jwt,
+                                    "business_device_id": business_device,
+                                    "vehicle_identifier": (
+                                        entry.data.get("vehicle_identifier")
+                                        or old_state.get("vehicle_identifier", "")
+                                    ),
+                                    "vehicle_series": (
+                                        entry.data.get("vehicle_series")
+                                        or old_state.get("vehicle_series", "")
+                                    ),
+                                })
+                                lynk_auth.save_state(state)
+                                _save_token_cache(
+                                    self.hass.config.path(TOKEN_FILE_NAME),
+                                    {
+                                        "token": jwt,
+                                        "device_id": business_device,
+                                        "vehicle_identifier": state.get(
+                                            "vehicle_identifier", ""
+                                        ),
+                                        "vehicle_series": state.get(
+                                            "vehicle_series", ""
+                                        ),
+                                    },
+                                )
+                                self.hass.config_entries.async_update_entry(
+                                    entry,
+                                    data={
+                                        **entry.data,
+                                        "refresh_token": state["refresh_token"],
+                                        "access_token": state["access_token"],
+                                        "expire_at": state.get("expire_at"),
+                                        "refresh_expire_at": state.get(
+                                            "refresh_expire_at"
+                                        ),
+                                        "app_device_id": device_id,
+                                        "business_device_id": business_device,
+                                        "token": jwt,
+                                    },
+                                )
+                                await self.hass.config_entries.async_reload(
+                                    entry.entry_id
+                                )
+                                return self.async_abort(reason="reauth_successful")
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_MOBILE): str,
+                    vol.Required(CONF_VERIFICATION_CODE): str,
+                }
+            ),
+            errors=errors,
         )
 
     async def async_step_reconfigure(

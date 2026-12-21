@@ -66,6 +66,18 @@
             }
           }
         }
+      },
+      "reauth_confirm": {
+        "title": "重新授权领克",
+        "description": "当前保存的登录会话已经失效，请用手机号和新的短信验证码重新登录一次。现有的签名参数和车辆信息会保留。\n\n**验证码在手机 App 的登录页获取，但不要在 App 里提交。** 打开领克 App → 登录页 → 输入手机号 → 点「获取验证码」，然后把收到的 6 位验证码填到下面。\n\n注意：在 HA 里重新登录会顶掉手机 App 的续期会话——手机 App 还能继续用到它当前的 token 过期（最多 7 天），之后会提示重新登录。平时别在手机上手动退出或重登，两边就能长期共存。",
+        "data": {
+          "mobile": "手机号",
+          "verification_code": "短信验证码"
+        },
+        "data_description": {
+          "mobile": "登录领克 App 用的手机号。",
+          "verification_code": "发送到你手机的 6 位验证码；在 App 里点「获取验证码」后不要提交。"
+        }
       }
     },
     "error": {
@@ -74,7 +86,8 @@
       "no_vehicle": "该账号下没有查到车辆（或车辆缺少车型代码）",
       "missing_credentials": "3 个必填签名参数都必须填写",
       "invalid_gric_secret": "车辆接口签名密钥格式不对：应为 32 位十六进制字符",
-      "fast_interval_not_faster": "快速轮询间隔必须小于普通轮询间隔。"
+      "fast_interval_not_faster": "快速轮询间隔必须小于普通轮询间隔。",
+      "wrong_account": "这次登录的是另一个领克账号，现有条目未被修改；请换回原账号重试"
     },
     "abort": {
       "already_configured": "该账号已配置",

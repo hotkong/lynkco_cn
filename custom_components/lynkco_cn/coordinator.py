@@ -10,7 +10,9 @@ from datetime import timedelta
 from typing import Any
 
 import aiohttp
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -27,6 +29,7 @@ from .const import (
     build_headers,
 )
 from .geocode import async_reverse_geocode
+from .notifications import async_notify_reauth
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -65,6 +68,7 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         sign_key: str = "",
         fast_poll: bool = False,
         fast_interval: int = 60,
+        entry: ConfigEntry | None = None,
     ) -> None:
         # 0 = 只手动刷新：「不做轮询」在 HA 里的正确表达是 update_interval=None
         # （调度器直接不排下一次），而不是给一个很小的秒数。
@@ -75,6 +79,7 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER,
             name=DOMAIN,
             update_interval=timedelta(seconds=base) if base else None,
+            config_entry=entry,
         )
         self._session = async_get_clientsession(hass)
         self._token = token
@@ -167,6 +172,19 @@ class LynkCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return False
         try:
             jwt = await lynk_auth.renew(self._session, self._auth_state)
+        except lynk_auth.LynkAuthError as err:
+            # 会话被顶掉 / refreshToken 过期：这是需要用户重新登录的错误，
+            # 必须抛 ConfigEntryAuthFailed，HA 才会启动 reauth 并展示「修复」卡片。
+            if self.config_entry is not None:
+                async_notify_reauth(
+                    self.hass,
+                    self.config_entry.entry_id,
+                    self.config_entry.title,
+                    err.code,
+                )
+            raise ConfigEntryAuthFailed(
+                f"Lynk & Co login expired ({err.code}); please sign in again"
+            ) from err
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             _LOGGER.warning("lynkco: token renewal failed: %s", err)
             return False

@@ -32,6 +32,7 @@ from .const import (
     TOKEN_FILE_NAME,
 )
 from .coordinator import LynkCoordinator
+from .notifications import async_dismiss_reauth
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -173,8 +174,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: LynkConfigEntry) -> bool
         fast_interval=int(
             entry.options.get(CONF_FAST_INTERVAL, DEFAULT_FAST_INTERVAL)
         ),
+        entry=entry,
     )
     await coordinator.async_config_entry_first_refresh()
+    # 登录已经恢复（或这次是正常加载）：清掉之前留下的重新授权通知。
+    async_dismiss_reauth(hass, entry.entry_id)
     entry.runtime_data = coordinator
 
     await _async_backfill_plate(hass, entry, coordinator)
@@ -200,6 +204,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     热加载文件一并删掉，避免「删了集成、凭据还在磁盘上」。
     多条目（未来多车）时只在最后一条被删时清理，避免误删别的条目的状态。
     """
+    async_dismiss_reauth(hass, entry.entry_id)
     others = [
         other
         for other in hass.config_entries.async_entries(DOMAIN)
